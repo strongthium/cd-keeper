@@ -48,10 +48,15 @@ public interface ICdDrive : IDisposable
     /// <summary>
     /// Reads <paramref name="count"/> sectors from <paramref name="sector"/>: 2,352 bytes of audio each into
     /// <paramref name="audio"/>, and, when <paramref name="c2"/> isn't empty and the drive has them, 294 bytes of C2 error
-    /// bits each. <paramref name="fresh"/> asks the drive for the disc itself rather than its cache, for reading a sector
-    /// again. Throws <see cref="DriveReadException"/> for a sector the drive can't read.
+    /// bits each, and, when <paramref name="q"/> isn't empty and the drive sends it, 16 bytes of Q sub-channel each
+    /// (<see cref="SubChannel"/>; zeros when it doesn't). <paramref name="fresh"/> asks the drive for the disc itself
+    /// rather than its cache, for reading a sector again. Throws <see cref="DriveReadException"/> for a sector the drive
+    /// can't read.
     /// </summary>
-    void Read(int sector, int count, Span<byte> audio, Span<byte> c2, bool fresh = false);
+    void Read(int sector, int count, Span<byte> audio, Span<byte> c2, Span<byte> q = default, bool fresh = false);
+
+    /// <summary>Whether it sends the Q sub-channel with the audio: known for sure once it has been asked.</summary>
+    bool SupportsQ { get; }
 
     /// <summary>Asks for a reading speed, in kilobytes a second (176 is 1x); null asks for its fastest.</summary>
     void SetSpeed(int? kilobytesPerSecond);

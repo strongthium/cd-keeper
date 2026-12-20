@@ -80,6 +80,19 @@ public sealed class Settings
 
     public static string DriveKey(string model, string? serial) => $"{model}|{serial}";
 
+    /// <summary>Whether a drive is used: as it was switched, or else every real drive, and virtual ones when
+    /// <see cref="IncludeVirtualDrives"/> says so.</summary>
+    public bool Uses(global::Strongthium.CdKeeper.Drives.ICdDrive drive) =>
+        Drives.TryGetValue(DriveKey(drive.Name, drive.Serial), out var own) ? own.Use : !drive.IsVirtual || IncludeVirtualDrives;
+
+    /// <summary>Switches a drive on or off, keeping its other settings.</summary>
+    public void Use(global::Strongthium.CdKeeper.Drives.ICdDrive drive, bool use)
+    {
+        var key = DriveKey(drive.Name, drive.Serial);
+        if (!Drives.TryGetValue(key, out var own)) Drives[key] = own = new DriveSettings();
+        own.Use = use;
+    }
+
     /// <summary>Written by the source generator, so that trimming the program can't take away what reading needs.</summary>
     private static readonly SettingsJson Json = new(new JsonSerializerOptions
     {

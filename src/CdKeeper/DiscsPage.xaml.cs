@@ -17,7 +17,23 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     public string Detail { get => detail; set => Set(ref detail, value); }
     public string Codes { get => codes; set => Set(ref codes, value); }
 
+    /// <summary>Whether CD Keeper uses the drive: switched off, it's left alone, not watched, read or ejected.</summary>
+    public bool Use
+    {
+        get => use;
+        set
+        {
+            if (use == value) return;
+            use = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Use)));
+            UseChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    public event EventHandler? UseChanged;
+
     private string status = "Looking…", detail = "", codes = "";
+    private bool use;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -27,6 +43,16 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
         field = value;
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
+
+    public void ShowOff()
+    {
+        Status = "Not used";
+        Detail = "Switched off: CD Keeper leaves this drive alone. Switch it on to back up the discs put in it.";
+        Codes = "";
+    }
+
+    /// <summary>Set without saying so, when the row is first made.</summary>
+    public void StartAs(bool used) => use = used;
 
     /// <summary>Shows what's in the drive.</summary>
     public void Show(DiscInfo? disc, string? problem = null)
@@ -79,21 +105,52 @@ public sealed partial class DiscsPage : UserControl
     private void Find()
     {
         var problems = new List<string>();
-        IEnumerable<ICdDrive> drives = Program.Sample ? SampleDrives() : WindowsDrive.FindAll(App.Settings.IncludeVirtualDrives, problems);
+        // Every drive is listed, virtual ones too, each with its switch.
+        IEnumerable<ICdDrive> drives = Program.Sample ? SampleDrives() : WindowsDrive.FindAll(includeVirtual: true, problems);
         foreach (var drive in drives)
         {
             var row = new DriveRow(drive);
+            row.StartAs(App.Settings.Uses(drive));
             rows.Add(row);
-            drive.MediaChanged += (_, _) => Look(row);
-            Look(row);
+            EventHandler changed = (_, _) => Look(row);
+            row.UseChanged += (_, _) =>
+            {
+                App.Settings.Use(drive, row.Use);
+                App.SaveSettings();
+                Watch(row, changed);
+                ShowSummary(problems);
+            };
+            Watch(row, changed);
         }
         Drives.ItemsSource = null;
         Drives.ItemsSource = rows;
-        Summary.Text = rows.Count switch
+        ShowSummary(problems);
+    }
+
+    /// <summary>Watches and reads a drive that's on; leaves one that's off alone.</summary>
+    private void Watch(DriveRow row, EventHandler changed)
+    {
+        row.Drive.MediaChanged -= changed;
+        if (!row.Use)
         {
-            0 => "No CD drive was found. Plug one in and look again.",
-            1 => "One drive.",
-            _ => $"{rows.Count} drives, each with its own disc.",
+            row.ShowOff();
+            return;
+        }
+        row.Drive.MediaChanged += changed;
+        Look(row);
+    }
+
+    private void ShowSummary(List<string> problems)
+    {
+        var used = rows.Count(r => r.Use);
+        Summary.Text = (rows.Count, used) switch
+        {
+            (0, _) => "No CD drive was found. Plug one in and look again.",
+            (1, 1) => "One drive.",
+            (1, 0) => "One drive, switched off.",
+            (_, 0) => $"{rows.Count} drives, all switched off.",
+            _ when used == rows.Count => $"{rows.Count} drives, each with its own disc.",
+            _ => $"{rows.Count} drives, {used} of them used, each with its own disc.",
         } + (problems.Count > 0 ? " " + string.Join(" ", problems) : "");
     }
 

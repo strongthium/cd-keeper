@@ -58,6 +58,17 @@ public sealed class FakeDisc(DiscLayout layout, uint seed = 1)
         }
     }
 
+    /// <summary>A sector's Q frame: where it is, but for one in a hundred, which carries the catalog number, and another,
+    /// the track's ISRC, when the disc has them.</summary>
+    public void Q(int sector, Span<byte> q)
+    {
+        var track = TrackAt(sector);
+        var number = track?.Number ?? 1;
+        if (sector % 100 == 1 && Catalog is { } catalog) SubChannel.Write(q, new QFrame(2, 0, 0, catalog), sector);
+        else if (sector % 100 == 2 && Isrcs.TryGetValue(number, out var isrc)) SubChannel.Write(q, new QFrame(3, 0, 0, isrc), sector);
+        else SubChannel.Write(q, new QFrame(1, number, 1, null), sector);
+    }
+
     public TrackEntry? TrackAt(int sector)
     {
         TrackEntry? found = null;
@@ -118,8 +129,14 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
     public bool SupportsC2 { get; init; } = true;
     public int MaxSectorsPerRead { get; init; } = 26;
 
-    /// <summary>How many samples late it reads: its read offset, as AccurateRip lists drives'.</summary>
+    /// <summary>Its read offset correction, as AccurateRip lists drives': a drive of +6 reads 6 samples early, so what it
+    /// sends at sample n is the disc's sample n - 6, and reading takes the disc's sample n from the drive's n + 6.</summary>
     public int ReadOffset { get; init; }
+
+    public bool SupportsQ { get; init; } = true;
+
+    /// <summary>How many sectors have been read with their Q sub-channel asked for.</summary>
+    public int SectorsWithQ { get; private set; }
 
     /// <summary>How long a sector takes: none by default. 1x is 1/75 of a second.</summary>
     public TimeSpan SectorTime { get; set; }
@@ -177,10 +194,16 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
 
     public string? ReadIsrc(int track) => Disc?.Isrcs.GetValueOrDefault(track);
 
-    public void Read(int sector, int count, Span<byte> audio, Span<byte> c2, bool fresh = false)
+    public void Read(int sector, int count, Span<byte> audio, Span<byte> c2, Span<byte> q = default, bool fresh = false)
     {
         if (count < 1 || count > MaxSectorsPerRead) throw new ArgumentOutOfRangeException(nameof(count), $"{count} sectors, and it reads 1 to {MaxSectorsPerRead} at once.");
-        if (audio.Length < count * Cd.SectorBytes || (!c2.IsEmpty && c2.Length < count * Cd.C2Bytes)) throw new ArgumentException("The buffers are too small.");
+        if (audio.Length < count * Cd.SectorBytes || (!c2.IsEmpty && c2.Length < count * Cd.C2Bytes) || (!q.IsEmpty && q.Length < count * SubChannel.Bytes))
+            throw new ArgumentException("The buffers are too small.");
+        if (!q.IsEmpty)
+        {
+            q[..(count * SubChannel.Bytes)].Clear();
+            SectorsWithQ += count;
+        }
         FakeDisc current;
         lock (gate)
             current = disc ?? throw new DriveReadException(sector, "There's no disc in the drive.");
@@ -199,7 +222,8 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
             if (Unreadable.Contains(at) || FailsFirst.GetValueOrDefault(at) > times)
                 throw new DriveReadException(at, $"Sector {at} can't be read.");
             var target = audio.Slice(i * Cd.SectorBytes, Cd.SectorBytes);
-            current.Sector(at, ReadOffset, target);
+            current.Sector(at, -ReadOffset, target);
+            if (!q.IsEmpty && SupportsQ) current.Q(at, q.Slice(i * SubChannel.Bytes, SubChannel.Bytes));
             var wrong = WrongFirst.GetValueOrDefault(at) > times;
             if (wrong || AlwaysWrong.Contains(at))
             {

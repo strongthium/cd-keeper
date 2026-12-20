@@ -28,7 +28,7 @@ public sealed class WindowsDrive : ICdDrive
         Serial = serial;
         IsVirtual = isVirtual;
         MaxSectorsPerRead = maxSectors;
-        sectors = new AlignedBuffer(maxSectors * (Cd.SectorBytes + Cd.C2Bytes));
+        sectors = new AlignedBuffer(maxSectors * (Cd.SectorBytes + Cd.C2Bytes + SubChannel.Bytes));
         try
         {
             SupportsC2 = Answers.C2Supported(Scsi.ModeSenseCapabilities(handle, command));
@@ -140,6 +140,7 @@ public sealed class WindowsDrive : ICdDrive
             var has = answer != MediaAnswer.Absent;
             var first = hadMedia is null;
             changed = !first && (hadMedia != has || answer == MediaAnswer.Changed);
+            if (changed) leadOut = null;
             hadMedia = has;
         }
         if (changed) mediaChanged?.Invoke(this, EventArgs.Empty);
@@ -165,7 +166,12 @@ public sealed class WindowsDrive : ICdDrive
         {
             try
             {
-                lock (gate) return Answers.Toc(Scsi.ReadToc(handle, command, 0));
+                lock (gate)
+                {
+                    var layout = Answers.Toc(Scsi.ReadToc(handle, command, 0));
+                    leadOut = layout?.LeadOut;
+                    return layout;
+                }
             }
             catch (ScsiException exception) when (exception.Sense is { NoMedium: true })
             {
@@ -203,29 +209,87 @@ public sealed class WindowsDrive : ICdDrive
         lock (gate) return Answers.Isrc(Scsi.ReadSubChannel(handle, command, 3, track));
     }
 
-    public void Read(int sector, int count, Span<byte> audio, Span<byte> c2, bool fresh = false)
+    /// <summary>Whether the drive sends the Q sub-channel with the audio: assumed until it refuses, then not asked again.</summary>
+    public bool SupportsQ { get; private set; } = true;
+
+    /// <summary>How far away a sector is read before reading one again "fresh": further than any drive reads ahead and
+    /// keeps, so what comes back is read from the disc again rather than from the drive's cache.</summary>
+    private const int CacheDistance = 12_000;
+
+    private int? leadOut;
+
+    public void Read(int sector, int count, Span<byte> audio, Span<byte> c2, Span<byte> q = default, bool fresh = false)
     {
         if (count < 1 || count > MaxSectorsPerRead) throw new ArgumentOutOfRangeException(nameof(count), $"{count} sectors, and {Letter} reads 1 to {MaxSectorsPerRead} at once.");
-        if (audio.Length < count * Cd.SectorBytes || (!c2.IsEmpty && c2.Length < count * Cd.C2Bytes)) throw new ArgumentException("The buffers are too small.");
+        if (audio.Length < count * Cd.SectorBytes || (!c2.IsEmpty && c2.Length < count * Cd.C2Bytes) || (!q.IsEmpty && q.Length < count * SubChannel.Bytes))
+            throw new ArgumentException("The buffers are too small.");
         var withC2 = !c2.IsEmpty && SupportsC2;
         if (!c2.IsEmpty) c2[..(count * Cd.C2Bytes)].Clear();
+        if (!q.IsEmpty) q[..(count * SubChannel.Bytes)].Clear();
         lock (gate)
         {
+            if (fresh && (leadOut ?? ReadLayoutLocked()?.LeadOut) is { } end && end > 1)
+            {
+                // Somewhere far off first: the drive's cache then holds that, not the sector asked for.
+                var away = sector + CacheDistance < end ? sector + CacheDistance : Math.Max(0, sector - CacheDistance);
+                try
+                {
+                    Scsi.ReadCd(handle, away, 1, false, false, sectors.Span);
+                }
+                catch (ScsiException)
+                {
+                    // Only a way of emptying the cache: a sector there that won't read empties it as well.
+                }
+            }
+            var withQ = !q.IsEmpty && SupportsQ;
             try
             {
-                Scsi.ReadCd(handle, sector, count, withC2, sectors.Span);
+                Scsi.ReadCd(handle, sector, count, withC2, withQ, sectors.Span);
+            }
+            catch (ScsiException exception) when (withQ && exception.Sense is { Key: 5 })
+            {
+                // An illegal request for the sub-channel with the audio: this drive doesn't send it. Read without.
+                SupportsQ = withQ = false;
+                ReadOrThrow(sector, count, withC2, false);
             }
             catch (ScsiException exception)
             {
                 throw new DriveReadException(sector, $"Sectors {sector} to {sector + count - 1}: {exception.Message}");
             }
             var from = sectors.Span;
-            var stride = Cd.SectorBytes + (withC2 ? Cd.C2Bytes : 0);
+            var stride = Cd.SectorBytes + (withC2 ? Cd.C2Bytes : 0) + (withQ ? SubChannel.Bytes : 0);
             for (var i = 0; i < count; i++)
             {
                 from.Slice(i * stride, Cd.SectorBytes).CopyTo(audio[(i * Cd.SectorBytes)..]);
                 if (withC2) from.Slice(i * stride + Cd.SectorBytes, Cd.C2Bytes).CopyTo(c2[(i * Cd.C2Bytes)..]);
+                if (withQ) from.Slice(i * stride + Cd.SectorBytes + (withC2 ? Cd.C2Bytes : 0), SubChannel.Bytes).CopyTo(q[(i * SubChannel.Bytes)..]);
             }
+        }
+    }
+
+    private void ReadOrThrow(int sector, int count, bool c2, bool q)
+    {
+        try
+        {
+            Scsi.ReadCd(handle, sector, count, c2, q, sectors.Span);
+        }
+        catch (ScsiException exception)
+        {
+            throw new DriveReadException(sector, $"Sectors {sector} to {sector + count - 1}: {exception.Message}");
+        }
+    }
+
+    private DiscLayout? ReadLayoutLocked()
+    {
+        try
+        {
+            var layout = Answers.Toc(Scsi.ReadToc(handle, command, 0));
+            leadOut = layout?.LeadOut;
+            return layout;
+        }
+        catch (ScsiException)
+        {
+            return null;
         }
     }
 
@@ -290,7 +354,7 @@ public sealed class WindowsDrive : ICdDrive
             if (transfer > 0) most = transfer;
             if (pages > 1) most = Math.Min(most, (pages - 1L) * 4096);
         }
-        return (int)Math.Clamp(most / (Cd.SectorBytes + Cd.C2Bytes), 1, 64);
+        return (int)Math.Clamp(most / (Cd.SectorBytes + Cd.C2Bytes + SubChannel.Bytes), 1, 64);
     }
 
     private static unsafe byte[] Property(SafeFileHandle handle, int property)

@@ -82,3 +82,31 @@ public sealed class SettingsTests : IDisposable
     public void Only_an_http_address_is_a_music_id_address(string address, bool good) =>
         Assert.Equal(good, new Settings { MusicIdAddress = address }.MusicIdUri is not null);
 }
+
+/// <summary>Each drive's switch.</summary>
+public sealed class DriveSwitchTests
+{
+    [Fact]
+    public void Real_drives_are_used_and_virtual_ones_not_until_switched()
+    {
+        var settings = new Settings();
+        var real = new Drives.FakeDrive("F:", "Strongthium Test Drive", "0001");
+        var image = new Drives.FakeDrive("H:", "Strongthium Virtual Drive") { IsVirtual = true };
+        Assert.True(settings.Uses(real));
+        Assert.False(settings.Uses(image));
+        settings.IncludeVirtualDrives = true;
+        Assert.True(settings.Uses(image));
+
+        settings.Use(real, false);
+        settings.Use(image, false);
+        Assert.False(settings.Uses(real));
+        Assert.False(settings.Uses(image));
+        // Another drive of the same model is its own.
+        Assert.True(settings.Uses(new Drives.FakeDrive("G:", "Strongthium Test Drive", "0002")));
+
+        settings.Drives["Strongthium Test Drive|0001"].ReadOffset = 6;
+        settings.Use(real, true);
+        Assert.True(settings.Uses(real));
+        Assert.Equal(6, settings.Drives["Strongthium Test Drive|0001"].ReadOffset);
+    }
+}

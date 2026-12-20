@@ -60,7 +60,8 @@ public sealed class FakeDriveTests
         var a = ReadAll(straight, 200, 2);
         var b = ReadAll(late, 200, 2);
         Assert.NotEqual(a, b);
-        Assert.Equal(a.AsSpan(6 * 4).ToArray(), b.AsSpan(0, a.Length - 6 * 4).ToArray());
+        // It reads 6 samples early: what it sends at sample n is the disc's n - 6.
+        Assert.Equal(a.AsSpan(0, a.Length - 6 * 4).ToArray(), b.AsSpan(6 * 4).ToArray());
     }
 
     [Fact]

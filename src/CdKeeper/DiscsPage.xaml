@@ -31,6 +31,8 @@
           <DataTemplate DataType="{x:Type local:DriveRow}">
             <Border Style="{StaticResource Card}" Margin="0,0,0,12">
               <DockPanel>
+                <CheckBox Content="Use this drive" IsChecked="{Binding Use, Mode=TwoWay}" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,2,0,0"
+                          ToolTip="Switched off, CD Keeper leaves the drive alone: it isn't watched, read or ejected." />
                 <TextBlock Text="&#xE958;" Style="{StaticResource Icon}" FontSize="30" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,18,0"
                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                 <StackPanel>

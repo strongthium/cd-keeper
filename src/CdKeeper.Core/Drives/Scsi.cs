@@ -95,16 +95,16 @@ internal static class Scsi
         return buffer.Span[..64].ToArray();
     }
 
-    /// <summary>READ CD of audio (CD-DA) sectors: their 2,352 bytes, and with <paramref name="c2"/> their 294 bytes of C2
-    /// error bits after each.</summary>
-    public static void ReadCd(SafeFileHandle drive, int sector, int count, bool c2, Span<byte> into)
+    /// <summary>READ CD of audio (CD-DA) sectors: their 2,352 bytes, with <paramref name="c2"/> their 294 bytes of C2
+    /// error bits after each, and with <paramref name="q"/> 16 bytes of formatted Q sub-channel after those.</summary>
+    public static void ReadCd(SafeFileHandle drive, int sector, int count, bool c2, bool q, Span<byte> into)
     {
-        Span<byte> cdb = [0xBE, 0x04, 0, 0, 0, 0, 0, 0, 0, (byte)(0x10 | (c2 ? 0x02 : 0)), 0, 0];
+        Span<byte> cdb = [0xBE, 0x04, 0, 0, 0, 0, 0, 0, 0, (byte)(0x10 | (c2 ? 0x02 : 0)), (byte)(q ? 0x02 : 0), 0];
         BinaryPrimitives.WriteInt32BigEndian(cdb[2..], sector);
         cdb[6] = (byte)(count >> 16);
         cdb[7] = (byte)(count >> 8);
         cdb[8] = (byte)count;
-        Run(drive, cdb, into[..(count * (Cd.SectorBytes + (c2 ? Cd.C2Bytes : 0)))]);
+        Run(drive, cdb, into[..(count * (Cd.SectorBytes + (c2 ? Cd.C2Bytes : 0) + (q ? SubChannel.Bytes : 0)))]);
     }
 
     /// <summary>SET CD SPEED: a reading speed in kilobytes a second, or the fastest (0xFFFF).</summary>

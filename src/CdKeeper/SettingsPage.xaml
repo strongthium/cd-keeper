@@ -82,7 +82,7 @@
           <TextBlock Text="Each disc" Style="{StaticResource Heading}" Margin="0,0,0,10" />
           <CheckBox x:Name="StartBox" Content="Start as soon as a disc is put in" Click="Check_Click" />
           <CheckBox x:Name="EjectBox" Content="Eject it once it's read and checked" Margin="0,6,0,0" Click="Check_Click" />
-          <CheckBox x:Name="VirtualBox" Content="Use virtual drives too (such as Alcohol's or Daemon Tools')" Margin="0,6,0,0" Click="Check_Click" />
+          <CheckBox x:Name="VirtualBox" Content="Switch virtual drives on too (such as Alcohol's or Daemon Tools'), unless they're switched off on the Discs page" Margin="0,6,0,0" Click="Check_Click" />
           <StackPanel Orientation="Horizontal" Margin="0,12,0,0">
             <TextBlock Text="Give up on a damaged disc after" VerticalAlignment="Center" />
             <TextBox x:Name="LimitBox" Width="60" Margin="10,0" LostFocus="Text_LostFocus" />
