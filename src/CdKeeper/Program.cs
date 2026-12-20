@@ -40,6 +40,9 @@ internal static class Program
         // Updated: the copy that started this one is quitting, and its file can go once it has.
         Updater.Tidy(waitFor);
 
+        // An empty drive is ordinary here: Windows mustn't ask "Insert a disc into drive F:" for it.
+        Drives.DriveErrors.Quiet();
+
         var app = new App();
         app.InitializeComponent();
         app.ThemeMode = theme switch

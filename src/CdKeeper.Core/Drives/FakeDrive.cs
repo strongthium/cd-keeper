@@ -12,6 +12,12 @@ public sealed class FakeDisc(DiscLayout layout, uint seed = 1)
 
     public uint Seed { get; } = seed;
 
+    /// <summary>Its CD-Text as a drive sends it (<see cref="CdText.Write"/>), its catalog number and its tracks' ISRCs:
+    /// none unless given.</summary>
+    public byte[]? CdTextPacks { get; init; }
+    public string? Catalog { get; init; }
+    public IReadOnlyDictionary<int, string> Isrcs { get; init; } = new Dictionary<int, string>();
+
     /// <summary>A stereo sample, left and right, at <paramref name="index"/> samples from the first track's start:
     /// two notes and a little noise, quiet in the first and last second of each track, as songs are.</summary>
     public (short Left, short Right) Sample(long index)
@@ -164,6 +170,12 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
     {
         lock (gate) return disc?.Layout;
     }
+
+    public byte[]? ReadCdText() => Disc?.CdTextPacks;
+
+    public string? ReadCatalog() => Disc?.Catalog;
+
+    public string? ReadIsrc(int track) => Disc?.Isrcs.GetValueOrDefault(track);
 
     public void Read(int sector, int count, Span<byte> audio, Span<byte> c2, bool fresh = false)
     {

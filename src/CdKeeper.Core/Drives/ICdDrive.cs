@@ -35,6 +35,16 @@ public interface ICdDrive : IDisposable
     /// <summary>The table of contents of the disc in it; null when there's no disc, or it isn't a CD.</summary>
     DiscLayout? ReadLayout();
 
+    /// <summary>The disc's CD-Text, as the drive sends it (READ TOC format 5, with its header); null when it has none, or
+    /// the drive doesn't read it.</summary>
+    byte[]? ReadCdText();
+
+    /// <summary>The disc's catalog number (its barcode, 13 digits), when the disc has one.</summary>
+    string? ReadCatalog();
+
+    /// <summary>A track's ISRC, when the disc has one for it.</summary>
+    string? ReadIsrc(int track);
+
     /// <summary>
     /// Reads <paramref name="count"/> sectors from <paramref name="sector"/>: 2,352 bytes of audio each into
     /// <paramref name="audio"/>, and, when <paramref name="c2"/> isn't empty and the drive has them, 294 bytes of C2 error
@@ -48,6 +58,44 @@ public interface ICdDrive : IDisposable
 
     /// <summary>Opens the tray, or pushes the disc out.</summary>
     void Eject();
+}
+
+/// <summary>Everything a disc says about itself, read from any drive.</summary>
+public static class DiscReading
+{
+    /// <summary>
+    /// The disc in the drive: its table of contents and its CD-Text, which take about a second; with
+    /// <paramref name="codes"/>, its catalog number and each audio track's ISRC too. Those take the drive seconds each
+    /// (6 to 7 a track on an ASUS SBW-06D2X-U), as it scans the disc's sub-channel for them, so they're left for reading
+    /// the audio, whose sub-channel carries them for nothing. A drive that won't read the extras, or a disc without them,
+    /// leaves them out. Null when there's no audio CD in the drive.
+    /// </summary>
+    public static DiscInfo? Read(ICdDrive drive, bool codes = false)
+    {
+        var layout = drive.ReadLayout();
+        if (layout is null || !layout.AudioTracks.Any()) return null;
+        var cdText = Extra(() => drive.ReadCdText() is { } packs ? CdText.Read(packs) : null);
+        var catalog = codes ? Extra(drive.ReadCatalog) : null;
+        var isrcs = new Dictionary<int, string>();
+        if (codes)
+            foreach (var track in layout.AudioTracks)
+                if (Extra(() => drive.ReadIsrc(track.Number)) is { } isrc) isrcs[track.Number] = isrc;
+        // An ISRC names one recording: one given for two tracks is a drive repeating what it read before, not the disc's.
+        foreach (var repeated in isrcs.GroupBy(p => p.Value).Where(g => g.Count() > 1).SelectMany(g => g).ToList()) isrcs.Remove(repeated.Key);
+        return new DiscInfo(layout, cdText, catalog, isrcs);
+    }
+
+    private static T? Extra<T>(Func<T?> read) where T : class
+    {
+        try
+        {
+            return read();
+        }
+        catch (IOException)
+        {
+            return null;
+        }
+    }
 }
 
 /// <summary>A sector the drive couldn't read.</summary>
