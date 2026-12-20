@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Everything of cd-keeper that isn't the window: the drives (and a made-up one for the tests and the sample), the
+       settings, the music-id server's client and the updater. Kept apart from the UI so that tests/ can run it
+       headless. -->
+  <PropertyGroup>
+    <!-- It talks to CD drives and keeps the music-id key with Windows' data protection: Windows only. -->
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Strongthium.CdKeeper</RootNamespace>
+    <IsTrimmable>true</IsTrimmable>
+    <!-- LibraryImport (crypt32) is unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="CdKeeper.Tests" />
+  </ItemGroup>
+</Project>

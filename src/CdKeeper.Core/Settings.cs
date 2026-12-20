@@ -1,0 +1,124 @@
+using System.Text.Encodings.Web;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Strongthium.CdKeeper;
+
+/// <summary>A drive's own settings, by its model and serial number: whether it's used, and its read offset in samples
+/// (null until it's found or typed in).</summary>
+public sealed class DriveSettings
+{
+    public bool Use { get; set; } = true;
+    public int? ReadOffset { get; set; }
+}
+
+/// <summary>
+/// CD Keeper's settings, in <c>%AppData%\cd-keeper\settings.json</c>. Every one has a default, so a missing file, or a
+/// missing value in it, is the defaults. The music-id key is kept protected for this Windows account (<see cref="Secrets"/>).
+/// </summary>
+public sealed class Settings
+{
+    public static string DefaultPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "cd-keeper", "settings.json");
+
+    public static string DefaultMusicFolder { get; } = Environment.GetFolderPath(Environment.SpecialFolder.MyMusic);
+
+    /// <summary>music-id's own address when it runs on this PC.</summary>
+    public const string DefaultMusicId = "http://127.0.0.1:7845";
+
+    // ---- Where the albums go ----
+
+    public string MusicFolder { get; set; } = DefaultMusicFolder;
+    public string FolderPattern { get; set; } = @"{album artist}\{album} ({year})";
+    public string FilePattern { get; set; } = "{track} {title}";
+    /// <summary>For an album of more than one disc, which all go in the one folder.</summary>
+    public string DiscFilePattern { get; set; } = "{disc}-{track} {title}";
+
+    // ---- The line ----
+
+    public bool StartOnInsert { get; set; } = true;
+    public bool EjectWhenDone { get; set; } = true;
+    /// <summary>How long secure re-reads may take on one disc before it's ejected and marked for a re-rip.</summary>
+    public int DiscTimeLimitMinutes { get; set; } = 10;
+    /// <summary>How many times a sector that reads differently is read again before it counts as unreadable.</summary>
+    public int RereadLimit { get; set; } = 16;
+    public bool IncludeVirtualDrives { get; set; }
+    /// <summary>By "model|serial".</summary>
+    public Dictionary<string, DriveSettings> Drives { get; set; } = [];
+
+    // ---- Checking ----
+
+    public bool CheckCtdb { get; set; } = true;
+    /// <summary>Off until AccurateRip has agreed to CD Keeper asking it.</summary>
+    public bool CheckAccurateRip { get; set; }
+
+    // ---- Tags ----
+
+    /// <summary>The music-id server CD Keeper asks which disc it is: the only place it gets MusicBrainz's and AcoustID's
+    /// data from.</summary>
+    public string MusicIdAddress { get; set; } = DefaultMusicId;
+    /// <summary>The key, protected for this Windows account: read and set it through <see cref="MusicIdKey"/>.</summary>
+    public string? MusicIdKeyProtected { get; set; }
+    /// <summary>The longest side of the cover put in each file, in pixels; the whole one goes beside them as cover.jpg.</summary>
+    public int CoverSize { get; set; } = 1200;
+    /// <summary>Countries to prefer when a disc was released in several, as ISO 3166 codes, such as CA or GB.</summary>
+    public List<string> PreferredCountries { get; set; } = [];
+
+    // ---- The window ----
+
+    public bool CloseToTray { get; set; } = true;
+
+    [JsonIgnore]
+    public string? MusicIdKey
+    {
+        get => MusicIdKeyProtected is { Length: > 0 } text ? Secrets.Unprotect(text) : null;
+        set => MusicIdKeyProtected = string.IsNullOrEmpty(value) ? null : Secrets.Protect(value);
+    }
+
+    /// <summary>The music-id address, if it's one: http or https, with a host.</summary>
+    [JsonIgnore]
+    public Uri? MusicIdUri => Uri.TryCreate(MusicIdAddress.Trim(), UriKind.Absolute, out var uri) && uri.Scheme is "http" or "https" && uri.Host.Length > 0 ? uri : null;
+
+    public static string DriveKey(string model, string? serial) => $"{model}|{serial}";
+
+    /// <summary>Written by the source generator, so that trimming the program can't take away what reading needs.</summary>
+    private static readonly SettingsJson Json = new(new JsonSerializerOptions
+    {
+        WriteIndented = true,
+        PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+        DictionaryKeyPolicy = null,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+    });
+
+    /// <summary>Reads the settings. A file that isn't there gives the defaults; one that can't be read gives the defaults
+    /// too, and says why in <paramref name="problem"/>, so the program still starts.</summary>
+    public static Settings Load(string path, out string? problem)
+    {
+        problem = null;
+        if (!File.Exists(path)) return new Settings();
+        try
+        {
+            var settings = JsonSerializer.Deserialize(File.ReadAllText(path), Json.Settings) ?? new Settings();
+            settings.Drives ??= [];
+            settings.PreferredCountries ??= [];
+            return settings;
+        }
+        catch (Exception exception) when (exception is JsonException or IOException or UnauthorizedAccessException)
+        {
+            problem = $"{path} couldn't be read ({exception.Message}), so the defaults are used.";
+            return new Settings();
+        }
+    }
+
+    /// <summary>Writes the settings: to a new file first, which then takes the old one's place, so a failure halfway never
+    /// leaves half a file.</summary>
+    public void Save(string path)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var fresh = path + ".new";
+        File.WriteAllText(fresh, JsonSerializer.Serialize(this, Json.Settings));
+        File.Move(fresh, path, overwrite: true);
+    }
+}
+
+[JsonSerializable(typeof(Settings))]
+internal sealed partial class SettingsJson : JsonSerializerContext;

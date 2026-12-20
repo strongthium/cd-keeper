@@ -1,0 +1,89 @@
+using System.Net;
+using System.Text.Json;
+
+namespace Strongthium.CdKeeper;
+
+/// <summary>What a music-id server says about itself (<c>GET /v1/status</c>).</summary>
+/// <param name="DiscIds">How many disc IDs it can look up: null for a music-id older than its disc lookups.</param>
+/// <param name="Building">What it's building, while it isn't ready.</param>
+public sealed record MusicIdStatus(string Version, bool Ready, string? Export, long? DiscIds, string? Building)
+{
+    public bool HasDiscLookups => DiscIds is not null;
+}
+
+/// <summary>A music-id server's answer that isn't one: unreachable, the wrong key, or not music-id.</summary>
+public sealed class MusicIdException(string message, Exception? inner = null) : Exception(message, inner);
+
+/// <summary>
+/// Asks the owner's music-id server, at the address in the settings, sending its key when there is one. This is the only
+/// place CD Keeper gets MusicBrainz's and AcoustID's data from.
+/// </summary>
+public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
+{
+    private static readonly TimeSpan AskTimeout = TimeSpan.FromSeconds(10);
+
+    public Uri Address { get; } = address;
+
+    public async Task<MusicIdStatus> StatusAsync(CancellationToken cancel = default)
+    {
+        using var json = await GetAsync("v1/status", cancel);
+        var root = json.RootElement;
+        try
+        {
+            var data = root.GetProperty("data");
+            string? export = null;
+            long? discIds = null;
+            if (data.TryGetProperty("musicbrainz", out var musicBrainz))
+            {
+                export = musicBrainz.TryGetProperty("export", out var e) ? e.GetString() : null;
+                if (musicBrainz.TryGetProperty("disc_ids", out var d) && d.ValueKind == JsonValueKind.Number) discIds = d.GetInt64();
+            }
+            var building = data.TryGetProperty("build", out var build) && build.TryGetProperty("message", out var message) ? message.GetString() : null;
+            return new MusicIdStatus(root.GetProperty("version").GetString() ?? "", root.GetProperty("ready").GetBoolean(), export, discIds, building);
+        }
+        catch (Exception exception) when (exception is KeyNotFoundException or InvalidOperationException)
+        {
+            throw new MusicIdException($"{Address} answered, but not as music-id does: is it a music-id server?", exception);
+        }
+    }
+
+    private async Task<JsonDocument> GetAsync(string path, CancellationToken cancel)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+        timeout.CancelAfter(AskTimeout);
+        // An address with a path of its own (behind a web server, say) keeps it: v1/... goes after it.
+        var root = Address.AbsoluteUri.EndsWith('/') ? Address : new Uri(Address.AbsoluteUri + "/");
+        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, path));
+        if (!string.IsNullOrEmpty(key)) request.Headers.Add("X-Api-Key", key);
+        HttpResponseMessage response;
+        try
+        {
+            response = await http.SendAsync(request, timeout.Token);
+        }
+        catch (HttpRequestException exception)
+        {
+            throw new MusicIdException($"Nothing answered at {Address}: is music-id running there? ({exception.Message})", exception);
+        }
+        catch (OperationCanceledException exception) when (!cancel.IsCancellationRequested)
+        {
+            throw new MusicIdException($"{Address} didn't answer within {AskTimeout.TotalSeconds:0} seconds.", exception);
+        }
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.Unauthorized)
+                throw new MusicIdException(string.IsNullOrEmpty(key) ? "The server needs an API key: put its key in the settings." : "The server didn't take the API key: check it in the settings.");
+            if (response.StatusCode == HttpStatusCode.NotFound)
+                throw new MusicIdException($"{Address} answered {path} with 404: is it a music-id server?");
+            if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.ServiceUnavailable)
+                throw new MusicIdException($"The server answered {(int)response.StatusCode} {response.ReasonPhrase}.");
+            try
+            {
+                return await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
+            }
+            catch (JsonException exception)
+            {
+                throw new MusicIdException($"{Address} answered, but not with JSON: is it a music-id server?", exception);
+            }
+        }
+    }
+}

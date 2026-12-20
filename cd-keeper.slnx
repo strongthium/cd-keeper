@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CdKeeper.Core/CdKeeper.Core.csproj" />
+    <Project Path="src/CdKeeper/CdKeeper.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CdKeeper.Tests/CdKeeper.Tests.csproj" />
+  </Folder>
+</Solution>
