@@ -233,4 +233,75 @@ public sealed class KeeperTests : IDisposable
         Assert.Equal([1, 2], library.DiscsOf("22222222-0000-4000-8000-000000000400"));
         Assert.Equal(2, Directory.GetFiles(albumFolder, "*.cue").Length);
     }
+
+    [Fact]
+    public async Task A_second_disc_tagged_later_joins_its_album_folder_and_leaves_the_first_discs_files_alone()
+    {
+        const string Mbid = "22222222-0000-4000-8000-000000000700";
+        var one = Disc(11, "Pair Album", disc: 1, discs: 2, release: Mbid);
+        var two = Disc(12, "Pair Album", known: false);
+        first.Insert(one);
+        await keeper.IdleAsync();
+        second.Insert(two);
+        await keeper.IdleAsync();
+        var albumFolder = library.All.Single(r => r.Standing == DiscStanding.Kept).Folder;
+        var firstFiles = Directory.GetFiles(albumFolder).Order().ToList();
+
+        releases[DiscIds.MusicBrainz(two.Layout)] = Release("Pair Album", Mbid, 2, 2);
+        Assert.Equal(1, await keeper.RecheckAsync());
+        var later = library.All.Single(r => r.DiscNumber == 2);
+        Assert.Equal(albumFolder, later.Folder);
+        Assert.Equal(["2-01 Pair Album One.flac", "2-02 Pair Album Two.flac"], later.Files.Select(Path.GetFileName));
+        Assert.All(firstFiles, f => Assert.True(File.Exists(f), f));
+        Assert.Equal(2, Directory.GetFiles(albumFolder, "*.cue").Length);
+        Assert.Equal(2, Directory.GetFiles(albumFolder, "*.log").Length);
+        Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, "Unknown artist")));
+    }
+
+    [Fact]
+    public async Task A_disc_tagged_by_hand_keeps_its_tags_and_music_id_isnt_asked_about_it_again()
+    {
+        var disc = Disc(13, "Hand Album", known: false);
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        var record = Assert.Single(library.All);
+        var album = Tagging.ReleaseTags.Typed(record.Disc, "Hand Album", "Bea Singer", "2001", [("Opening", null), ("Closing", null)]);
+        var tagged = await keeper.RetagAsync(record, album, TestContext.Current.CancellationToken);
+
+        Assert.Equal(DiscStanding.Kept, tagged.Standing);
+        Assert.True(tagged.ByHand);
+        Assert.EndsWith("Tagged by hand.", tagged.Result);
+        Assert.Equal(Path.Combine(store.Settings.MusicFolder, "Bea Singer", "Hand Album (2001)"), tagged.Folder);
+        Assert.Equal(["01 Opening.flac", "02 Closing.flac"], tagged.Files.Select(Path.GetFileName));
+        Assert.Same(tagged, Assert.Single(library.All));
+
+        // music-id comes to know it as something else: what was typed stays.
+        releases[DiscIds.MusicBrainz(disc.Layout)] = Release("Other Album", "22222222-0000-4000-8000-000000000800", 1, 1);
+        Assert.Equal(0, await keeper.RecheckAsync());
+        Assert.Equal("Hand Album", Assert.Single(library.All).Title);
+    }
+
+    [Fact]
+    public async Task A_disc_moved_out_of_its_albums_folder_leaves_the_other_disc_its_files_cue_and_cover()
+    {
+        const string Mbid = "22222222-0000-4000-8000-000000000900";
+        first.Insert(Disc(14, "Split Album", disc: 1, discs: 2, release: Mbid));
+        await keeper.IdleAsync();
+        second.Insert(Disc(15, "Split Album", disc: 2, discs: 2, release: Mbid));
+        await keeper.IdleAsync();
+        var discOne = library.All.Single(r => r.DiscNumber == 1);
+        var discTwo = library.All.Single(r => r.DiscNumber == 2);
+
+        var album = Tagging.ReleaseTags.Typed(discOne.Disc, "Another Album", "Ada Band", "1999", []);
+        var moved = await keeper.RetagAsync(discOne, album, TestContext.Current.CancellationToken);
+
+        Assert.NotEqual(discTwo.Folder, moved.Folder);
+        Assert.All(discTwo.Files, f => Assert.True(File.Exists(f), f));
+        Assert.Single(Directory.GetFiles(discTwo.Folder, "*.cue"));
+        Assert.Contains("2-01 Split Album One.flac", File.ReadAllText(Directory.GetFiles(discTwo.Folder, "*.cue").Single()));
+        Assert.True(File.Exists(Path.Combine(discTwo.Folder, "cover.jpg")));
+        Assert.Equal(["01 Track 1.flac", "02 Track 2.flac"], moved.Files.Select(Path.GetFileName));
+        // The album typed has no cover of its own: it takes the one the disc had.
+        Assert.True(File.Exists(Path.Combine(moved.Folder, "cover.jpg")));
+    }
 }

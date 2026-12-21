@@ -1,13 +1,61 @@
+using System.ComponentModel;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Strongthium.CdKeeper.Drives;
 
 namespace Strongthium.CdKeeper.App;
+
+/// <summary>A drive on the Settings page: whether it's used, and its read offset.</summary>
+public sealed class DriveSetting(ICdDrive drive) : INotifyPropertyChanged
+{
+    public ICdDrive Drive { get; } = drive;
+    public string Letter => Drive.Letter;
+    public string Name => Drive.IsVirtual ? $"{Drive.Name} (virtual)" : Drive.Name;
+
+    public string Note => App.Store.ReadOffset(Drive) is null
+        ? "Its read offset isn't known yet: it's found with the first disc CTDB has."
+        : Drive.Serial is { Length: > 0 } serial ? $"Serial number {serial}" : "";
+
+    public bool Use
+    {
+        get => App.Settings.Uses(Drive);
+        set
+        {
+            if (value == Use) return;
+            App.Store.Update(s => s.Use(Drive, value));
+            App.Keeper?.Watch(Drive);
+        }
+    }
+
+    /// <summary>The read offset, as typed: blank to have it found again, a number of samples from -3000 to 3000.</summary>
+    public string Offset
+    {
+        get => App.Store.ReadOffset(Drive)?.ToString(CultureInfo.CurrentCulture) ?? "";
+        set
+        {
+            var text = value.Trim();
+            if (text.Length == 0) App.Store.Update(s => { if (s.Drives.TryGetValue(Settings.DriveKey(Drive.Name, Drive.Serial), out var own)) own.ReadOffset = null; });
+            else if (int.TryParse(text.TrimStart('+'), NumberStyles.AllowLeadingSign, CultureInfo.CurrentCulture, out var offset) && offset is >= -3000 and <= 3000)
+                App.Store.SetReadOffset(Drive, offset);
+            Changed();
+        }
+    }
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>The settings changed, here or elsewhere: shown again.</summary>
+    public void Changed()
+    {
+        foreach (var name in new[] { nameof(Use), nameof(Offset), nameof(Note) }) PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+    }
+}
 
 /// <summary>The settings. A value that isn't one (a number that isn't, a blank name) goes back to what it was.</summary>
 public sealed partial class SettingsPage : UserControl
 {
+    private readonly List<DriveSetting> drives;
     private static readonly System.Net.Http.HttpClient Http = Updater.NewClient("cd-keeper");
     private const string Problem = "\uE783";
     private bool filling;
@@ -15,6 +63,14 @@ public sealed partial class SettingsPage : UserControl
     public SettingsPage()
     {
         InitializeComponent();
+        drives = [.. App.Drives.Select(d => new DriveSetting(d))];
+        DriveList.ItemsSource = drives;
+        NoDrives.Visibility = drives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        // A drive switched on or off on the Discs page, or an offset found by the line, shows here too.
+        App.Store.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var drive in drives) drive.Changed();
+        });
         Fill();
         if (App.SettingsProblem is { } problem)
         {
@@ -43,6 +99,9 @@ public sealed partial class SettingsPage : UserControl
         AccurateRipBox.IsChecked = S.CheckAccurateRip;
         CoverBox.Text = S.CoverSize.ToString(CultureInfo.CurrentCulture);
         CountriesBox.Text = string.Join(", ", S.PreferredCountries);
+        TrayBox.IsChecked = S.CloseToTray;
+        NotifyBox.IsChecked = S.Notify;
+        SoundBox.IsChecked = S.Sound;
         filling = false;
     }
 
@@ -137,6 +196,9 @@ public sealed partial class SettingsPage : UserControl
         S.EjectWhenDone = EjectBox.IsChecked == true;
         S.IncludeVirtualDrives = VirtualBox.IsChecked == true;
         S.CheckCtdb = CtdbBox.IsChecked == true;
+        S.CloseToTray = TrayBox.IsChecked == true;
+        S.Notify = NotifyBox.IsChecked == true;
+        S.Sound = SoundBox.IsChecked == true;
         Save();
     }
 }

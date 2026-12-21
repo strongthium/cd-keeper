@@ -53,8 +53,12 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
         Changed(name!);
     }
 
-    /// <summary>Set without saying so, when the row is first made.</summary>
-    public void StartAs(bool used) => use = used;
+    /// <summary>Set without saying so: when the row is first made, and when the switch is changed in Settings.</summary>
+    public void StartAs(bool used)
+    {
+        use = used;
+        Changed(nameof(Use));
+    }
 
     public void ShowOff()
     {
@@ -127,6 +131,16 @@ public sealed partial class DiscsPage : UserControl
         InitializeComponent();
         Loaded += (_, _) => { if (rows.Count == 0) Find(); };
         if (App.Keeper is { } keeper) keeper.Changed += job => Dispatcher.BeginInvoke(() => Show(job));
+        // A drive switched on or off in Settings.
+        App.Store.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            foreach (var row in rows.Where(r => r.Use != App.Settings.Uses(r.Drive)))
+            {
+                row.StartAs(App.Settings.Uses(row.Drive));
+                Watch(row);
+            }
+            ShowSummary();
+        });
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
@@ -141,8 +155,7 @@ public sealed partial class DiscsPage : UserControl
 
     private void Find()
     {
-        IEnumerable<ICdDrive> drives = App.Keeper?.Drives ?? (Program.Sample ? SampleDrives() : []);
-        foreach (var drive in drives)
+        foreach (var drive in App.Drives)
         {
             var row = new DriveRow(drive);
             row.StartAs(App.Settings.Uses(drive));
@@ -223,22 +236,5 @@ public sealed partial class DiscsPage : UserControl
                 else row.Show(disc, problem, canStart: App.Keeper is not null);
             });
         });
-    }
-
-    /// <summary>Made-up drives and a made-up disc, for the README's pictures.</summary>
-    private static List<ICdDrive> SampleDrives()
-    {
-        var lengths = new[] { 214.4, 187.2, 243.9, 201.5, 176.3, 228.8, 195.0, 263.1, 182.7, 219.6, 240.2, 305.4 };
-        var titles = new Dictionary<int, string> { [0] = "First Album" };
-        for (var i = 1; i <= lengths.Length; i++) titles[i] = $"Song {i}";
-        var layout = FakeDisc.OfLengths(lengths).Layout;
-        var disc = new FakeDisc(layout)
-        {
-            CdTextPacks = CdText.Write(titles, new Dictionary<int, string> { [0] = "Ada Band" }, lengths.Length),
-            Catalog = "0123456789012",
-        };
-        var withDisc = new FakeDrive("F:");
-        withDisc.Insert(disc);
-        return [withDisc, new FakeDrive("G:")];
     }
 }

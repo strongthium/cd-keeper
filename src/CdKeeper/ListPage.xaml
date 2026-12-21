@@ -37,8 +37,10 @@
           <DataTemplate DataType="{x:Type local:ListItem}">
             <Border Style="{StaticResource Card}" Margin="0,0,0,10" Padding="18,14">
               <DockPanel>
-                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Padding="12,6" Content="Open folder"
+                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="12,6" Content="Open folder"
                         Visibility="{Binding FolderShown}" Click="Open_Click" />
+                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Padding="12,6" Content="{Binding PickText}"
+                        Visibility="{Binding PickShown}" Click="Pick_Click" />
                 <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="22" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,16,0"
                            Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
                 <StackPanel>

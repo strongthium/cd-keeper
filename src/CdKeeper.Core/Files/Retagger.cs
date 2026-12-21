@@ -21,55 +21,81 @@ public static class Retagger
     {
         var tracks = disc.Layout.AudioTracks.ToList();
         if (files.Count != tracks.Count) throw new ArgumentException($"The disc has {tracks.Count} audio tracks, and {files.Count} files were given.");
-        var oldFolder = Path.GetDirectoryName(files[0])!;
+        var oldFolder = Path.GetDirectoryName(Path.GetFullPath(files[0]))!;
         var folder = AlbumNames.Folder(settings, album);
         var vendor = $"Strongthium CD Keeper {Updater.RunningVersion.ToString(4)}";
         var picture = cover is null ? null : MetadataBlock.Picture(cover.Embedded);
+        var trackTags = tracks.Select(t => album.Tracks.FirstOrDefault(x => x.Number == t.Number) ?? new TrackTags(t.Number, $"Track {t.Number}", album.Artists)).ToList();
+        var names = trackTags.Select(t => AlbumNames.FileName(settings, album, t) + ".flac").ToList();
 
-        // The folder first, so the files keep their names while it moves; then each file in it.
-        if (!string.Equals(Path.GetFullPath(oldFolder), Path.GetFullPath(folder), StringComparison.OrdinalIgnoreCase))
+        // Another disc of the album there already is joined. The same files there already (this disc, kept twice) are
+        // left alone, and these go beside them.
+        var moving = !SameFolder(oldFolder, folder);
+        if (moving && names.Any(n => File.Exists(Path.Combine(folder, n))))
         {
-            if (Directory.Exists(folder) && Directory.EnumerateFileSystemEntries(folder).Any())
-            {
-                var copy = 2;
-                while (Directory.Exists($"{folder} (copy {copy})")) copy++;
-                folder = $"{folder} (copy {copy})";
-            }
-            Directory.CreateDirectory(Path.GetDirectoryName(folder)!);
-            if (Directory.Exists(folder)) Directory.Delete(folder);
-            Directory.Move(oldFolder, folder);
-            DeleteEmptyParents(Path.GetDirectoryName(oldFolder)!, settings.MusicFolder);
+            var copy = 2;
+            while (Directory.Exists($"{folder} (copy {copy})")) copy++;
+            folder = $"{folder} (copy {copy})";
         }
+        // This disc's own cue sheet and log, found before anything moves: other discs' can be in the same folder.
+        var (oldCue, oldLog) = OwnSheets(oldFolder, Path.GetFileName(files[0]));
+        Directory.CreateDirectory(folder);
 
-        var names = new List<string>();
+        // Tagged where they are, moved under work names, then given their own: the new names can be the old ones swapped.
+        var work = new List<string>();
         for (var i = 0; i < tracks.Count; i++)
         {
-            var path = Path.Combine(folder, Path.GetFileName(files[i]));
-            var tags = album.Tracks.FirstOrDefault(t => t.Number == tracks[i].Number) ?? new TrackTags(tracks[i].Number, $"Track {tracks[i].Number}", album.Artists);
+            var path = files[i];
             var old = new FlacDecoder(File.ReadAllBytes(path));
             var carried = old.Metadata.Where(b => b.Type == MetadataBlock.VorbisCommentType)
                 .SelectMany(b => MetadataBlock.ReadVorbisComment(b.Data, out _)).Where(t => Kept.Contains(t.Name)).ToList();
-            var blocks = new List<MetadataBlock> { MetadataBlock.VorbisComment(vendor, VorbisTags.For(album, tags, carried)) };
+            var blocks = new List<MetadataBlock> { MetadataBlock.VorbisComment(vendor, VorbisTags.For(album, trackTags[i], carried)) };
             if (picture is not null) blocks.Add(picture);
             else blocks.AddRange(old.Metadata.Where(b => b.Type == MetadataBlock.PictureType));
             Rewrite(path, blocks);
-            var name = AlbumNames.FileName(settings, album, tags) + ".flac";
-            var target = Path.Combine(folder, name);
-            if (!string.Equals(path, target, StringComparison.OrdinalIgnoreCase)) File.Move(path, target);
-            else if (path != target) File.Move(path, target, overwrite: true);
-            names.Add(name);
+            var moved = Path.Combine(folder, names[i] + ".cd-keeper-move");
+            File.Move(path, moved, overwrite: true);
+            work.Add(moved);
         }
+        for (var i = 0; i < work.Count; i++) File.Move(work[i], Path.Combine(folder, names[i]), overwrite: !moving);
 
-        if (cover is not null) File.WriteAllBytes(Path.Combine(folder, ImageInfo.Of(cover.Whole).Mime == "image/png" ? "cover.png" : "cover.jpg"), cover.Whole);
         var discName = AlbumNames.DiscName(album);
-        foreach (var oldCue in Directory.GetFiles(folder, "*.cue")) File.Delete(oldCue);
+        if (cover is not null) File.WriteAllBytes(Path.Combine(folder, ImageInfo.Of(cover.Whole).Mime == "image/png" ? "cover.png" : "cover.jpg"), cover.Whole);
+        else if (moving)
+            foreach (var oldCover in Directory.GetFiles(oldFolder, "cover.*"))
+                if (!File.Exists(Path.Combine(folder, Path.GetFileName(oldCover)))) File.Copy(oldCover, Path.Combine(folder, Path.GetFileName(oldCover)));
+        if (oldCue is not null) File.Delete(oldCue);
         var cuePath = Path.Combine(folder, discName + ".cue");
         File.WriteAllText(cuePath, CueSheet.Write(album, disc, names, indexes ?? new Dictionary<(int, int), int>(), disc.Catalog, disc.Isrcs), new UTF8Encoding(true));
         // The log tells how the disc was read: it keeps its words, under the album's new name.
-        var log = Directory.GetFiles(folder, "*.log").FirstOrDefault();
         var logPath = Path.Combine(folder, discName + ".log");
-        if (log is not null && !string.Equals(log, logPath, StringComparison.OrdinalIgnoreCase)) File.Move(log, logPath, overwrite: true);
+        if (oldLog is not null && !string.Equals(oldLog, logPath, StringComparison.OrdinalIgnoreCase)) File.Move(oldLog, logPath, overwrite: true);
+
+        // The old folder goes once no album is left in it: another disc's files keep it, and its cover.
+        if (moving && !Directory.EnumerateFiles(oldFolder, "*.flac").Any())
+        {
+            foreach (var oldCover in Directory.GetFiles(oldFolder, "cover.*")) File.Delete(oldCover);
+            DeleteEmptyParents(oldFolder, settings.MusicFolder);
+        }
         return new WrittenAlbum(folder, [.. names.Select(n => Path.Combine(folder, n))], cuePath, logPath, false);
+    }
+
+    private static bool SameFolder(string a, string b) =>
+        string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The cue sheet that names a disc's first file, and the log beside it; with no such cue sheet, the folder's
+    /// log, when it has only one.</summary>
+    private static (string? Cue, string? Log) OwnSheets(string folder, string firstFile)
+    {
+        var line = $"FILE \"{firstFile}\"";
+        foreach (var cue in Directory.GetFiles(folder, "*.cue"))
+        {
+            if (!File.ReadAllText(cue).Contains(line, StringComparison.Ordinal)) continue;
+            var log = Path.ChangeExtension(cue, ".log");
+            return (cue, File.Exists(log) ? log : null);
+        }
+        var logs = Directory.GetFiles(folder, "*.log");
+        return (null, logs.Length == 1 ? logs[0] : null);
     }
 
     /// <summary>

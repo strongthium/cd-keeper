@@ -5,10 +5,12 @@ using Strongthium.CdKeeper.Line;
 
 namespace Strongthium.CdKeeper.App;
 
-/// <summary>A disc in one of the lists.</summary>
-public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder)
+/// <summary>A disc in one of the lists: a kept one has its record, to pick what it is.</summary>
+public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder, DiscRecord? Record = null)
 {
     public Visibility FolderShown => Folder is not null && Directory.Exists(Folder) ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility PickShown => Record is not null ? Visibility.Visible : Visibility.Collapsed;
+    public string PickText => Record is { Standing: DiscStanding.Kept } or { ReleaseMbid: not null } or { ByHand: true } ? "Change the album…" : "Choose the album…";
 }
 
 /// <summary>Which list a page shows.</summary>
@@ -78,7 +80,8 @@ public sealed partial class ListPage : UserControl
             r.Title,
             $"{r.Artist}" + (r.DiscTotal > 1 ? $" · disc {r.DiscNumber} of {r.DiscTotal}" : "") + $" · {r.When:yyyy-MM-dd HH:mm}",
             r.Result,
-            r.Folder))];
+            r.Folder,
+            r))];
 
     private async void Ask_Click(object sender, RoutedEventArgs e)
     {
@@ -93,6 +96,12 @@ public sealed partial class ListPage : UserControl
         {
             AskButton.IsEnabled = true;
         }
+    }
+
+    private void Pick_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ListItem { Record: { } record } } && Window.GetWindow(this) is { } window && PickWindow.Open(window, record))
+            Summary.Text = "Tagged. It's on the Kept page" + (record.Standing == DiscStanding.ReadAgain ? ", once it's read again." : ".");
     }
 
     private void Open_Click(object sender, RoutedEventArgs e)

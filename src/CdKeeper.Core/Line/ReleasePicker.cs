@@ -63,7 +63,11 @@ public sealed class SettingsStore(Settings settings, string? path)
             change(Settings);
             if (path is not null) Settings.Save(path);
         }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>The settings changed, on any thread: a page showing them shows them again.</summary>
+    public event EventHandler? Changed;
 
     public void Save() => Update(_ => { });
 

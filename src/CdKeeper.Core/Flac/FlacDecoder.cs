@@ -54,6 +54,31 @@ public sealed class FlacDecoder
 
     public static FlacDecoder Open(string path) => new(File.ReadAllBytes(path));
 
+    /// <summary>A FLAC file's tags, read from its metadata alone, without the audio after it.</summary>
+    public static List<(string Name, string Value)> ReadTags(string path)
+    {
+        using var stream = File.OpenRead(path);
+        Span<byte> head = stackalloc byte[4];
+        stream.ReadExactly(head);
+        if (!head.SequenceEqual("fLaC"u8)) throw new InvalidDataException("This isn't a FLAC file.");
+        bool last;
+        do
+        {
+            stream.ReadExactly(head);
+            last = (head[0] & 0x80) != 0;
+            var length = head[1] << 16 | head[2] << 8 | head[3];
+            if ((head[0] & 0x7F) == MetadataBlock.VorbisCommentType)
+            {
+                var data = new byte[length];
+                stream.ReadExactly(data);
+                return MetadataBlock.ReadVorbisComment(data, out _);
+            }
+            stream.Seek(length, SeekOrigin.Current);
+        }
+        while (!last);
+        return [];
+    }
+
     /// <summary>
     /// Decodes all the audio, as 16-bit little-endian samples, the channels interleaved, into <paramref name="into"/>
     /// frame by frame; checks every frame's CRCs and, at the end, the MD5. Throws <see cref="InvalidDataException"/> for

@@ -56,12 +56,36 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
     {
         var body = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["toc"] = toc, ["limit"] = 25 }, DiscJson.Default.DictionaryStringObject);
         using var json = await SendAsync(HttpMethod.Post, "v1/disc", body, cancel, olderIf404: true);
-        return Tagging.ReleaseTags.FromDiscAnswer(json.RootElement, discId);
+        return Tagging.ReleaseTags.FromDiscAnswer(json!.RootElement, discId);
     }
 
-    private Task<JsonDocument> GetAsync(string path, CancellationToken cancel) => SendAsync(HttpMethod.Get, path, null, cancel);
+    /// <summary>The releases a disc may be, as in <see cref="DiscAsync"/>, to pick from by hand.</summary>
+    public async Task<List<Tagging.ReleaseChoice>> DiscChoicesAsync(int[] toc, CancellationToken cancel = default)
+    {
+        var body = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["toc"] = toc, ["limit"] = 25 }, DiscJson.Default.DictionaryStringObject);
+        using var json = await SendAsync(HttpMethod.Post, "v1/disc", body, cancel, olderIf404: true);
+        return Tagging.ReleaseChoice.FromAnswer(json!.RootElement);
+    }
 
-    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, string? body, CancellationToken cancel, bool olderIf404 = false)
+    /// <summary>Releases by their album's name, and its artist when it's given: music-id's search by album.</summary>
+    public async Task<List<Tagging.ReleaseChoice>> SearchAlbumAsync(string? artist, string album, CancellationToken cancel = default)
+    {
+        var request = new Dictionary<string, object> { ["album"] = album, ["limit"] = 25, ["genres"] = false };
+        if (!string.IsNullOrWhiteSpace(artist)) request["artist"] = artist;
+        using var json = await SendAsync(HttpMethod.Post, "v1/search", System.Text.Json.JsonSerializer.Serialize(request, DiscJson.Default.DictionaryStringObject), cancel);
+        return Tagging.ReleaseChoice.FromAnswer(json!.RootElement);
+    }
+
+    /// <summary>A release by its MBID, with its whole track list; null when music-id hasn't one by that MBID.</summary>
+    public async Task<Tagging.ReleaseChoice?> ReleaseAsync(string mbid, CancellationToken cancel = default)
+    {
+        using var json = await SendAsync(HttpMethod.Get, "v1/release/" + Uri.EscapeDataString(mbid), null, cancel, missingIf404: true);
+        return json is null ? null : Tagging.ReleaseChoice.FromRelease(json.RootElement);
+    }
+
+    private async Task<JsonDocument> GetAsync(string path, CancellationToken cancel) => (await SendAsync(HttpMethod.Get, path, null, cancel))!;
+
+    private async Task<JsonDocument?> SendAsync(HttpMethod method, string path, string? body, CancellationToken cancel, bool olderIf404 = false, bool missingIf404 = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(AskTimeout);
@@ -87,6 +111,7 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
         {
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new MusicIdException(string.IsNullOrEmpty(key) ? "The server needs an API key: put its key in the settings." : "The server didn't take the API key: check it in the settings.");
+            if (response.StatusCode == HttpStatusCode.NotFound && missingIf404) return null;
             if (response.StatusCode == HttpStatusCode.NotFound && olderIf404)
                 throw new MusicIdException($"{Address} doesn't look up discs: it's a music-id older than its disc lookups, or not music-id. Update it.");
             if (response.StatusCode == HttpStatusCode.NotFound)
@@ -108,4 +133,6 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
 [System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, object>))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(int[]))]
 [System.Text.Json.Serialization.JsonSerializable(typeof(int))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(string))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(bool))]
 internal sealed partial class DiscJson : System.Text.Json.Serialization.JsonSerializerContext;

@@ -64,6 +64,9 @@ public sealed class Keeper : IDisposable
     private readonly Task writer;
     private readonly List<Task> running = [];
     private Timer? recheck;
+    // One album written or tagged again at a time: a disc written while another of its album is tagged again would
+    // otherwise race it for the folder.
+    private readonly SemaphoreSlim filing = new(1, 1);
 
     private sealed record Pending(DiscJob Job, DiscRip Rip, Verification? Verification, Task<List<DiscMatch>> Identify, Settings Settings);
 
@@ -141,13 +144,15 @@ public sealed class Keeper : IDisposable
         {
             Task[] now;
             lock (gate) now = [.. running];
-            if (now.Length == 0 && queue.Reader.Count == 0 && !writing) return;
+            if (now.Length == 0 && Volatile.Read(ref toWrite) == 0) return;
             if (now.Length > 0) await Task.WhenAll(now);
             else await Task.Delay(20);
         }
     }
 
-    private volatile bool writing;
+    // Discs read and not yet written: counted from before they go in the queue until they're written, so there's no
+    // moment between the two when the line looks idle.
+    private int toWrite;
 
     private void Say(DiscJob job, Stage? stage = null, string? message = null, double? done = -1)
     {
@@ -233,7 +238,12 @@ public sealed class Keeper : IDisposable
                 }
                 Eject(drive, settings);
                 Say(job, Stage.Waiting, "Read: waiting to be written", null);
-                await queue.Writer.WriteAsync(new Pending(job, rip, verification, identify, settings), cancel);
+                Interlocked.Increment(ref toWrite);
+                if (!queue.Writer.TryWrite(new Pending(job, rip, verification, identify, settings)))
+                {
+                    Interlocked.Decrement(ref toWrite);
+                    throw new OperationCanceledException(cancel);
+                }
                 rip = null;
             }
             finally
@@ -283,7 +293,6 @@ public sealed class Keeper : IDisposable
     {
         await foreach (var pending in queue.Reader.ReadAllAsync())
         {
-            writing = true;
             try
             {
                 await WriteAsync(pending);
@@ -301,7 +310,7 @@ public sealed class Keeper : IDisposable
                 {
                     // Another drive's disc is in it now.
                 }
-                writing = queue.Reader.Count > 0;
+                Interlocked.Decrement(ref toWrite);
             }
         }
     }
@@ -332,7 +341,16 @@ public sealed class Keeper : IDisposable
             job.Artist = album.Artist;
             var cover = pick is null ? null : await covers.GetAsync(album, settings.CoverSize, cancel);
             Say(job, Stage.Writing, "Writing the files", null);
-            var written = await Task.Run(() => AlbumWriter.Write(new RipAudio(rip), job.Drive, rip, album, cover, settings, verification, cancel), cancel);
+            WrittenAlbum written;
+            await filing.WaitAsync(cancel);
+            try
+            {
+                written = await Task.Run(() => AlbumWriter.Write(new RipAudio(rip), job.Drive, rip, album, cover, settings, verification, cancel), cancel);
+            }
+            finally
+            {
+                filing.Release();
+            }
 
             var unverified = rip.Unverified.Count;
             var accurate = unverified == 0 && (verification?.Accurate == true || (rip.ReadTwice && verification?.Check is null));
@@ -394,7 +412,7 @@ public sealed class Keeper : IDisposable
         if (settings.MusicIdUri is not { } address) return 0;
         var client = new MusicIdClient(http, address, settings.MusicIdKey);
         var tagged = 0;
-        foreach (var record in library.All.Where(r => r.Standing == DiscStanding.NeedsTags || (r.Standing == DiscStanding.ReadAgain && r.ReleaseMbid is null)))
+        foreach (var record in library.All.Where(r => !r.ByHand && (r.Standing == DiscStanding.NeedsTags || (r.Standing == DiscStanding.ReadAgain && r.ReleaseMbid is null))))
         {
             try
             {
@@ -403,28 +421,7 @@ public sealed class Keeper : IDisposable
                 if (ReleasePicker.Pick(matches, disc, record.Catalog, record.Isrcs, settings.PreferredCountries) is not { } pick) continue;
                 if (record.Files.Any(f => !File.Exists(f))) continue;
                 var cover = await covers.GetAsync(pick.Album, settings.CoverSize, stopping.Token);
-                var written = Retagger.Retag(record.Files, disc, pick.Album, cover, settings, record.IndexPoints);
-                var updated = new DiscRecord
-                {
-                    DiscId = record.DiscId,
-                    When = record.When,
-                    Standing = record.Accurate ? DiscStanding.Kept : DiscStanding.ReadAgain,
-                    Title = pick.Album.Title,
-                    Artist = pick.Album.Artist,
-                    ReleaseMbid = pick.Album.ReleaseMbid,
-                    DiscNumber = pick.Album.DiscNumber,
-                    DiscTotal = pick.Album.DiscTotal,
-                    Folder = written.Folder,
-                    Files = [.. written.Files],
-                    Tracks = record.Tracks,
-                    LeadOut = record.LeadOut,
-                    Catalog = record.Catalog,
-                    Isrcs = record.Isrcs,
-                    Indexes = record.Indexes,
-                    Result = record.Result.Split(" music-id doesn't know it yet")[0].Split(" Not tagged:")[0] + " Tagged later, from music-id.",
-                    Accurate = record.Accurate,
-                };
-                library.Replace(record, updated);
+                await ApplyAsync(record, pick.Album, cover, "Tagged later, from music-id.", byHand: false, stopping.Token);
                 tagged++;
             }
             catch (Exception exception) when (exception is MusicIdException or IOException or HttpRequestException or InvalidDataException)
@@ -433,6 +430,64 @@ public sealed class Keeper : IDisposable
             }
         }
         return tagged;
+    }
+
+    /// <summary>
+    /// Tags a kept disc as an album picked or typed by hand, without the disc: its files are tagged again and moved to
+    /// the album's folder, with the album's cover when it has one. music-id isn't asked about it again. Returns the
+    /// disc's new record; a file that has gone, or is in use, is an <see cref="IOException"/>.
+    /// </summary>
+    public async Task<DiscRecord> RetagAsync(DiscRecord record, AlbumTags album, CancellationToken cancel = default)
+    {
+        if (record.Files.FirstOrDefault(f => !File.Exists(f)) is { } missing)
+            throw new FileNotFoundException($"{missing} isn't there any more, so the disc can't be tagged again without being read again.", missing);
+        var cover = await covers.GetAsync(album, store.Settings.CoverSize, cancel);
+        return await ApplyAsync(record, album, cover, "Tagged by hand.", byHand: true, cancel);
+    }
+
+    private async Task<DiscRecord> ApplyAsync(DiscRecord record, AlbumTags album, Cover? cover, string note, bool byHand, CancellationToken cancel)
+    {
+        var settings = store.Settings;
+        await filing.WaitAsync(cancel);
+        try
+        {
+            var written = await Task.Run(() => Retagger.Retag(record.Files, record.Disc, album, cover, settings, record.IndexPoints), cancel);
+            var updated = new DiscRecord
+            {
+                DiscId = record.DiscId,
+                When = record.When,
+                Standing = record.Accurate ? DiscStanding.Kept : DiscStanding.ReadAgain,
+                Title = album.Title,
+                Artist = album.Artist,
+                ReleaseMbid = album.ReleaseMbid,
+                DiscNumber = album.DiscNumber,
+                DiscTotal = album.DiscTotal,
+                Folder = written.Folder,
+                Files = [.. written.Files],
+                Tracks = record.Tracks,
+                LeadOut = record.LeadOut,
+                Catalog = record.Catalog,
+                Isrcs = record.Isrcs,
+                Indexes = record.Indexes,
+                Result = HowRead(record.Result) + " " + note,
+                Accurate = record.Accurate,
+                ByHand = byHand,
+            };
+            library.Replace(record, updated);
+            return updated;
+        }
+        finally
+        {
+            filing.Release();
+        }
+    }
+
+    /// <summary>What a record's result says of the read, without what it said of the tags.</summary>
+    private static string HowRead(string result)
+    {
+        foreach (var tagNote in new[] { " music-id doesn't know it yet", " Not tagged:", " Tagged later, from music-id.", " Tagged by hand." })
+            result = result.Split(tagNote)[0];
+        return result;
     }
 
     public void Dispose()

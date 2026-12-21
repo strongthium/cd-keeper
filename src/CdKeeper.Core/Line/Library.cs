@@ -41,6 +41,8 @@ public sealed class DiscRecord
     /// <summary>What happened, in a line: "Every track matches CTDB (18)", "3 sectors never read the same twice".</summary>
     public string Result { get; set; } = "";
     public bool Accurate { get; set; }
+    /// <summary>Tagged by hand: music-id isn't asked about it again, so what was picked or typed stays.</summary>
+    public bool ByHand { get; set; }
 
     [JsonIgnore]
     public DiscLayout Layout => new([.. Tracks.Select(t => new TrackEntry(t[0], t[1], t[2] != 0, t[3] != 0, t[4] != 0))], LeadOut);
@@ -64,14 +66,15 @@ public sealed class DiscRecord
 /// </summary>
 public sealed class Library
 {
-    private readonly string path;
+    private readonly string? path;
     private readonly Lock gate = new();
     private readonly List<DiscRecord> records;
 
-    public Library(string path)
+    /// <summary>The library in that file; with none, one that's only in memory (the sample's).</summary>
+    public Library(string? path, IEnumerable<DiscRecord>? records = null)
     {
         this.path = path;
-        records = Load(path);
+        this.records = path is null ? [.. records ?? []] : Load(path);
     }
 
     public static string DefaultPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cd-keeper", "library.json");
@@ -119,6 +122,7 @@ public sealed class Library
 
     private void Save()
     {
+        if (path is null) return;
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
         File.WriteAllText(path + ".new", JsonSerializer.Serialize(records, LibraryJson.Default.ListDiscRecord));
         File.Move(path + ".new", path, overwrite: true);

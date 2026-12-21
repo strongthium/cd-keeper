@@ -26,10 +26,11 @@ public static class ReleaseTags
         return matches;
     }
 
-    /// <summary>A release's tags for the disc of it in <c>medium</c>; null when the answer doesn't have that disc's tracks.</summary>
-    public static AlbumTags? FromRelease(JsonElement release, string? discId = null)
+    /// <summary>A release's tags for the disc of it in <c>medium</c>, or the one at <paramref name="position"/>; null when the
+    /// answer doesn't have that disc's tracks.</summary>
+    public static AlbumTags? FromRelease(JsonElement release, string? discId = null, int? position = null)
     {
-        var position = release.TryGetProperty("medium", out var medium) && medium.TryGetProperty("position", out var p) ? p.GetInt32() : 1;
+        position ??= release.TryGetProperty("medium", out var medium) && medium.TryGetProperty("position", out var p) ? p.GetInt32() : 1;
         if (!release.TryGetProperty("media", out var media)) return null;
         JsonElement? disc = null;
         var discs = 0;
@@ -77,7 +78,7 @@ public static class ReleaseTags
             Title = Text(release, "title") ?? "Unknown album",
             Artists = Artists(release),
             Tracks = tracks,
-            DiscNumber = position,
+            DiscNumber = position.Value,
             DiscTotal = Math.Max(discs, release.TryGetProperty("medium", out var m2) && m2.TryGetProperty("count", out var mc) ? mc.GetInt32() : 1),
             DiscSubtitle = Text(thisDisc, "title"),
             Date = Text(release, "date"),
@@ -124,6 +125,36 @@ public static class ReleaseTags
             DiscId = disc.DiscId,
             Media = "CD",
             Identified = false,
+        };
+    }
+
+    /// <summary>Tags typed by hand: the album, its artist and year, and each track's title, and artist where it isn't the
+    /// album's (a compilation's). A blank title is "Track n".</summary>
+    public static AlbumTags Typed(DiscInfo disc, string album, string artist, string? year, IReadOnlyList<(string Title, string? Artist)> titles,
+        int discNumber = 1, int discTotal = 1)
+    {
+        var albumArtist = artist.Trim() is { Length: > 0 } a ? a : "Unknown artist";
+        var tracks = disc.Layout.AudioTracks.Select((t, i) =>
+        {
+            var (title, trackArtist) = i < titles.Count ? titles[i] : ("", null);
+            return new TrackTags(
+                t.Number,
+                title.Trim() is { Length: > 0 } named ? named : $"Track {t.Number}",
+                [new Credit(trackArtist?.Trim() is { Length: > 0 } own ? own : albumArtist)],
+                disc.Isrcs.GetValueOrDefault(t.Number));
+        }).ToList();
+        return new AlbumTags
+        {
+            Title = album.Trim() is { Length: > 0 } title ? title : $"Unknown album {disc.DiscId[..8]}",
+            Artists = [new Credit(albumArtist)],
+            Tracks = tracks,
+            DiscNumber = Math.Max(1, discNumber),
+            DiscTotal = Math.Max(Math.Max(1, discNumber), discTotal),
+            Date = year?.Trim() is { Length: 4 } y && y.All(char.IsAsciiDigit) ? y : null,
+            Barcode = disc.Catalog,
+            DiscId = disc.DiscId,
+            Media = "CD",
+            Identified = true,
         };
     }
 

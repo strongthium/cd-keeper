@@ -8,6 +8,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <UseWPF>true</UseWPF>
+    <!-- For the tray icon (NotifyIcon); in the Desktop Runtime. -->
+    <UseWindowsForms>true</UseWindowsForms>
     <!-- LibraryImport (user32) is unsafe code. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>cd-keeper</AssemblyName>
@@ -16,8 +18,9 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- Program.Main starts the App: it reads the command line first. -->
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
-    <!-- WPF0001: the Fluent theme is experimental in .NET 10. -->
-    <NoWarn>$(NoWarn);WPF0001</NoWarn>
+    <!-- WPF0001: the Fluent theme is experimental in .NET 10. WFO0003: WinForms would rather set DPI in code; this is a
+         WPF program, which takes it from the manifest. -->
+    <NoWarn>$(NoWarn);WPF0001;WFO0003</NoWarn>
   </PropertyGroup>
 
   <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
@@ -35,14 +38,19 @@
     </ItemGroup>
   </Target>
 
-  <!-- WPF leaves System.IO out of the implicit usings (it has a Path of its own, in Shapes). -->
+  <!-- WinForms is only for the tray icon: its names would clash with WPF's everywhere. WPF leaves System.IO out of the
+       implicit usings (it has a Path of its own, in Shapes). -->
   <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
     <Using Include="System.IO" />
+    <Using Include="System.Net.Http" />
   </ItemGroup>
 
   <ItemGroup>
     <Resource Include="Assets\cd-keeper.png" />
     <Resource Include="Assets\strongthium-banner.jpg" />
+    <Resource Include="Assets\cd-keeper.ico" />
   </ItemGroup>
 
   <ItemGroup>

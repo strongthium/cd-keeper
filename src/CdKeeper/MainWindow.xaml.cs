@@ -1,5 +1,7 @@
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using Strongthium.CdKeeper.Line;
 
 namespace Strongthium.CdKeeper.App;
 
@@ -23,8 +25,19 @@ public sealed partial class MainWindow : Window
             ["tags"] = () => new ListPage(ListKind.NeedsTags),
             ["settings"] = () => new SettingsPage(),
         };
-        var start = Program.StartPage is { } asked && pages.ContainsKey(asked) ? asked : "discs";
-        var tab = start switch
+        ShowPage(Program.StartPage is { } asked && pages.ContainsKey(asked) ? asked : "discs");
+        Loaded += (_, _) =>
+        {
+            if (Program.ShowAbout) About_Click(this, new RoutedEventArgs());
+            if (Program.ShowPick && App.Library?.All.FirstOrDefault(r => r.Standing == DiscStanding.NeedsTags) is { } record)
+                PickWindow.Open(this, record);
+        };
+    }
+
+    /// <summary>Shows a page: discs, queue, kept, tags or settings.</summary>
+    public void ShowPage(string name)
+    {
+        var tab = name switch
         {
             "queue" => QueueTab,
             "kept" => KeptTab,
@@ -33,10 +46,22 @@ public sealed partial class MainWindow : Window
             _ => DiscsTab,
         };
         tab.IsChecked = true;
-        Loaded += (_, _) =>
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        switch (App.Current.Closing())
         {
-            if (Program.ShowAbout) About_Click(this, new RoutedEventArgs());
-        };
+            case WindowClosing.Hide:
+                e.Cancel = true;
+                about?.Close();
+                Hide();
+                break;
+            case WindowClosing.Stay:
+                e.Cancel = true;
+                break;
+        }
+        base.OnClosing(e);
     }
 
     private void Page_Checked(object sender, RoutedEventArgs e)

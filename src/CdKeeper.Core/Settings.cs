@@ -65,7 +65,14 @@ public sealed class Settings
 
     // ---- The window ----
 
+    /// <summary>Closing the window leaves CD Keeper working in the tray; Quit is in its icon's menu.</summary>
     public bool CloseToTray { get; set; } = true;
+    /// <summary>A notice from the tray when a disc is kept, or needs a hand, while the window isn't in front.</summary>
+    public bool Notify { get; set; } = true;
+    /// <summary>A sound then too, window or not.</summary>
+    public bool Sound { get; set; } = true;
+    /// <summary>The tray has said, once, that closing the window leaves CD Keeper working there.</summary>
+    public bool ToldAboutTray { get; set; }
 
     [JsonIgnore]
     public string? MusicIdKey
