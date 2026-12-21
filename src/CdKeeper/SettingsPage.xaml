@@ -81,7 +81,7 @@
       <Border Style="{StaticResource Card}" Margin="0,0,0,12">
         <StackPanel>
           <TextBlock Text="Each disc" Style="{StaticResource Heading}" Margin="0,0,0,10" />
-          <CheckBox x:Name="StartBox" Content="Start as soon as a disc is put in" Click="Check_Click" />
+          <CheckBox x:Name="StartBox" Content="Back up each disc as soon as it's in a drive, a disc already in when CD Keeper starts too" Click="Check_Click" />
           <CheckBox x:Name="EjectBox" Content="Eject it once it's read and checked" Margin="0,6,0,0" Click="Check_Click" />
           <CheckBox x:Name="VirtualBox" Content="Switch virtual drives on too (such as Alcohol's or Daemon Tools'), unless they're switched off on the Discs page" Margin="0,6,0,0" Click="Check_Click" />
           <StackPanel Orientation="Horizontal" Margin="0,12,0,0">

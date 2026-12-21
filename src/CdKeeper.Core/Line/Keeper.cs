@@ -99,7 +99,11 @@ public sealed class Keeper : IDisposable
         recheck = new Timer(_ => _ = RecheckAsync(), null, TimeSpan.FromSeconds(30), TimeSpan.FromHours(6));
     }
 
-    /// <summary>Watches a drive, or stops, as its switch says: a drive switched off is left alone.</summary>
+    /// <summary>
+    /// Watches a drive, or stops, as its switch says: a drive switched off is left alone. With "start as soon as a disc
+    /// is put in", a disc already in it (when CD Keeper starts, or the drive is switched on) is started too; an empty
+    /// drive is only looked at, and nothing is said of it.
+    /// </summary>
     public void Watch(ICdDrive drive)
     {
         lock (gate)
@@ -113,6 +117,7 @@ public sealed class Keeper : IDisposable
             watching[drive] = handler;
             drive.MediaChanged += handler;
         }
+        if (store.Settings.StartOnInsert) Begin(drive);
     }
 
     /// <summary>Starts backing up the disc in a drive, unless it's already at it. Returns false when it is.</summary>

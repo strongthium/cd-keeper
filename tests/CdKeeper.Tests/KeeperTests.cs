@@ -130,6 +130,43 @@ public sealed class KeeperTests : IDisposable
     }
 
     [Fact]
+    public async Task A_disc_already_in_when_CD_Keeper_starts_is_backed_up_and_an_empty_drive_says_nothing()
+    {
+        var disc = Disc(16, "Waiting Album");
+        var full = new FakeDrive("H:", "Strongthium Test Drive", "0004");
+        var empty = new FakeDrive("I:", "Strongthium Test Drive", "0005");
+        full.Insert(disc);
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(Answer)), Path.Combine(folder, "cache"), [full, empty]);
+        own.Start();
+        await own.IdleAsync();
+        Assert.Equal("Waiting Album", Assert.Single(library.All).Title);
+        Assert.True(full.Ejected);
+        Assert.Equal(full, Assert.Single(own.Jobs).Drive);
+    }
+
+    [Fact]
+    public async Task Without_start_on_insert_a_disc_already_in_waits_until_its_drive_is_switched_on_with_it_on()
+    {
+        store.Update(s => s.StartOnInsert = false);
+        var disc = Disc(17, "Patient Album");
+        var drive = new FakeDrive("H:", "Strongthium Test Drive", "0006");
+        drive.Insert(disc);
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(Answer)), Path.Combine(folder, "cache"), [drive]);
+        own.Start();
+        await own.IdleAsync();
+        Assert.Empty(own.Jobs);
+        Assert.False(drive.Ejected);
+
+        // Switched off and on again, now that discs start as they're put in: the disc in it starts.
+        store.Update(s => { s.StartOnInsert = true; s.Use(drive, false); });
+        own.Watch(drive);
+        store.Update(s => s.Use(drive, true));
+        own.Watch(drive);
+        await own.IdleAsync();
+        Assert.Equal("Patient Album", Assert.Single(library.All).Title);
+    }
+
+    [Fact]
     public async Task Two_drives_back_up_their_own_discs_at_the_same_time()
     {
         var a = Disc(2, "Album A");
