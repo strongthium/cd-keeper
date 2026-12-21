@@ -64,7 +64,8 @@ public sealed class DiscRip : IDisposable
     public DiscInfo Disc { get; }
     internal AudioStore Audio { get; }
     internal SectorState[] States { get; }
-    public int ReadOffset { get; }
+    /// <summary>The read offset the audio is corrected by: the one read with, until checking finds the drive's own.</summary>
+    public int ReadOffset { get; internal set; }
     public SubChannelCodes Codes { get; } = new();
 
     /// <summary>The drive's sectors read, as ranges of the first and the one after the last.</summary>
@@ -102,6 +103,9 @@ public static class DiscRipper
 {
     /// <summary>How much of each track's start and end is read with the Q sub-channel: five seconds.</summary>
     public const int QWindow = 5 * Cd.SectorsPerSecond;
+
+    /// <summary>How many sectors at the end of each range are read one at a time: more than two reads' worth.</summary>
+    public const int EndSingles = 2 * 64;
 
     public static DiscRip Read(ICdDrive drive, DiscInfo disc, ReadOptions options, string? workFile = null,
         IProgress<ReadProgress>? progress = null, CancellationToken cancel = default)
@@ -141,6 +145,26 @@ public static class DiscRipper
             rip.Dispose();
             throw;
         }
+    }
+
+    /// <summary>
+    /// Reads sectors a second time in order, as a secure read does, and reads again, fresh, those that came out
+    /// differently, until two reads agree: for a track whose checksum didn't match, where the drive gave no sign of what
+    /// it read wrong. Returns how many sectors were read differently the second time.
+    /// </summary>
+    public static int ReadAgain(ICdDrive drive, DiscRip rip, int first, int end, ReadOptions options,
+        IProgress<ReadProgress>? progress = null, CancellationToken cancel = default)
+    {
+        first = Math.Max(0, first);
+        end = Math.Min(end, rip.States.Length);
+        if (end <= first) return 0;
+        var audioRanges = rip.Ranges.ToList();
+        for (var s = first; s < end; s++)
+            if (rip.States[s] is SectorState.Secure or SectorState.Fixed) rip.States[s] = SectorState.Read;
+        Pass(drive, rip, [(first, end)], audioRanges, compare: true, "Reading again to compare", end - first, progress, cancel);
+        var suspects = Enumerable.Range(first, end - first).Where(s => rip.States[s] is SectorState.Suspect or SectorState.Unreadable).ToList();
+        Reread(drive, rip, suspects, options, progress, cancel);
+        return suspects.Count;
     }
 
     /// <summary>
@@ -281,10 +305,13 @@ public static class DiscRipper
 
         foreach (var (first, end) in ranges)
         {
-            for (var sector = first; sector < end; sector += most)
+            // The last stretch of each range is read a sector at a time: an ASUS SBW-06D2X-U sends a read that runs up to
+            // the disc's last sector wrong (each sector of it, mostly with no C2 error), and a single sector right.
+            var singlesFrom = Math.Max(first, end - EndSingles);
+            for (var sector = first; sector < end; sector += sector < singlesFrom ? Math.Min(most, singlesFrom - sector) : 1)
             {
                 cancel.ThrowIfCancellationRequested();
-                var count = Math.Min(most, end - sector);
+                var count = sector < singlesFrom ? Math.Min(most, singlesFrom - sector) : 1;
                 try
                 {
                     var withQ = WantsQ(sector, count);

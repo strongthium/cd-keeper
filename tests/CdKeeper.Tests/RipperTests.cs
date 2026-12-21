@@ -268,3 +268,24 @@ public sealed class SubChannelWindowTests
         Assert.Equal(4500, rip.Codes.Indexes[(2, 1)]);
     }
 }
+
+/// <summary>A drive that reads the end of the disc wrong in batches.</summary>
+public sealed class DiscEndTests
+{
+    [Fact]
+    public void The_end_of_the_disc_is_read_a_sector_at_a_time()
+    {
+        var disc = FakeDisc.OfLengths(10);
+        var drive = new FakeDrive("F:") { WrongToTheEnd = true };
+        drive.Insert(disc);
+        var info = DiscReading.Read(drive)!;
+        using var rip = DiscRipper.Read(drive, info, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        var total = disc.Layout.LeadOut * Cd.SamplesPerSector;
+        var taken = new byte[total * 4];
+        rip.Samples(0, taken);
+        var truth = new byte[disc.Layout.LeadOut * Cd.SectorBytes];
+        for (var s = 0; s < disc.Layout.LeadOut; s++) disc.Sector(s, 0, truth.AsSpan(s * Cd.SectorBytes, Cd.SectorBytes));
+        Assert.Equal(truth, taken);
+        Assert.Equal(1, drive.ReadsOf(disc.Layout.LeadOut - 1));
+    }
+}

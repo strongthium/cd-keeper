@@ -154,6 +154,10 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
     /// <summary>Sectors it reads wrong the same way every time, with no C2 error: what only a checksum finds.</summary>
     public HashSet<int> AlwaysWrong { get; } = [];
 
+    /// <summary>Whether a read of more than one sector that runs up to the disc's last sector comes back wrong, every sector
+    /// of it, with no C2 error, as an ASUS SBW-06D2X-U's does.</summary>
+    public bool WrongToTheEnd { get; init; }
+
     public bool Ejected { get; private set; }
 
     public int SpeedAsked { get; private set; }
@@ -224,6 +228,8 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
             var target = audio.Slice(i * Cd.SectorBytes, Cd.SectorBytes);
             current.Sector(at, -ReadOffset, target);
             if (!q.IsEmpty && SupportsQ) current.Q(at, q.Slice(i * SubChannel.Bytes, SubChannel.Bytes));
+            if (WrongToTheEnd && count > 1 && sector + count == current.Layout.LeadOut)
+                for (var b = 0; b < Cd.SectorBytes; b += 97) target[b] ^= 0x33;
             var wrong = WrongFirst.GetValueOrDefault(at) > times;
             if (wrong || AlwaysWrong.Contains(at))
             {
