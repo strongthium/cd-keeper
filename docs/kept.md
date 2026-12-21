@@ -1,0 +1,47 @@
+<p align="center">
+  <a href="https://strongthium.com" title="Strongthium Labs"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/banner-2200x440.png" alt="Strongthium Labs: Take back control of your internet."></a>
+</p>
+
+[CD Keeper](../README.md) › [Manual](README.md) › Kept
+
+# Kept
+
+Every album CD Keeper has kept, newest first, from every time it has run, with how each disc was checked.
+
+![The Kept page](kept.png)
+
+Under the title, how many discs are kept and in which music folder. Each disc of an album is a line of its own:
+
+| | |
+|---|---|
+| The title | the album's |
+| Under it | the album artist, *disc 1 of 2* for a disc of an album of more than one, and when it was kept |
+| How it was checked | see below |
+| **Change the album…** | opens [Which album is this?](which-album-is-this.md), to tag the disc as another release (another country's pressing, a reissue) or with details of your own, without the disc |
+| **Open folder** | opens the album's folder in Explorer, when it's there |
+
+How a disc was checked:
+
+| | |
+|---|---|
+| *Every track matches CTDB (24).* | every track's checksum is the same as in CTDB, the CUETools database, which has the checksums of other people's copies of the disc. The number is how many copies agree, of the track with the fewest |
+| *Read twice, the same.* | CTDB doesn't have the disc, or wasn't asked: every sector was read twice and compared, and was the same both times (or was read again until it was) |
+| *Tagged later, from music-id.* | after any of these: music-id didn't know the disc when it was kept, and has been asked again since |
+| *Tagged by hand.* | after any of these: tagged with [Which album is this?](which-album-is-this.md) |
+
+A disc that couldn't be checked as good is listed in [Needs tags](needs-tags.md) instead, to be read again.
+
+Putting a kept disc in again doesn't read it again: it's known by its disc ID, said to be *Already kept*, and ejected.
+If its files have gone since (its folder deleted, say), it's read and kept again.
+
+← [Queue](queue.md) · [Contents](README.md) · [Needs tags](needs-tags.md) →
+
+<!-- strongthium-links -->
+
+---
+
+<p align="center"><sub>
+<b>Strongthium open-source tools:</b> <b>CD Keeper</b> · <a href="https://github.com/strongthium/emudhra-security-patch">eMudhra Security Patch</a> · <a href="https://github.com/strongthium/folder-size">Folder Size</a> · <a href="https://github.com/strongthium/health-reminder">Health Reminder</a> · <a href="https://github.com/strongthium/host-dossier">Host Dossier</a> · <a href="https://github.com/strongthium/music-id">Music ID</a> · <a href="https://github.com/strongthium/outbound-watch">Outbound Watch</a> · <a href="https://github.com/strongthium/raw-convert">RAW Convert</a> · <a href="https://github.com/strongthium/video-dispatch">Video Dispatch</a> · <a href="https://github.com/strongthium/webdav-server">WebDAV Server</a> · <a href="https://github.com/strongthium/which-windows">Which Windows</a> · <a href="https://github.com/strongthium/word-link">Word Link</a><br>
+<b>More from Strongthium:</b> <a href="https://strongthium.com/linux-server-firewall">Guard</a> · <a href="https://strongthium.com/self-hosted-mail-server">Mail</a> · <a href="https://strongthium.com/self-hosted-live-chat">Chat</a> · <a href="https://strongthium.com/windows-ssh-client">Remote</a> · <a href="https://strongthium.com/twilio-sms-desktop-app">SMS</a> · <a href="https://strongthium.com/time-tracking-invoicing-software">Work</a> · <a href="https://strongthium.com/windows-registry-editor">Registry</a> · <a href="https://strongthium.com/cfml-server">DotCF</a> · <a href="https://strongthium.com/self-hosted-music-server">Music</a> · <a href="https://strongthium.com/video-conferencing-dial-up-modem">Convey</a><br>
+<a href="https://strongthium.com">Strongthium Labs</a> · Take back control of your internet.
+</sub></p>

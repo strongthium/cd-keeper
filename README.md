@@ -8,25 +8,295 @@
 [![Latest release](https://img.shields.io/github/v/release/strongthium/cd-keeper?label=release)](https://github.com/strongthium/cd-keeper/releases/latest)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-A CD ripper for Windows that backs up audio CDs to FLAC, bit-perfect, tagged and with the album cover, one disc after
-another. Put a disc in: CD Keeper reads it at the drive's full speed, checks the copy against the CUETools database (or
-reads it securely when it can't), ejects it, and tags it in the background from your own
-[music-id](https://github.com/strongthium/music-id) server, which knows the disc from the disc alone. Several drives
-can each back up their own disc at the same time.
+CD Keeper is a CD ripper for Windows that backs up audio CDs to FLAC, bit-perfect, tagged and with the album cover, one
+disc after another. Put a disc in: it's read at the drive's full speed, checked against the CUETools database (CTDB),
+or read twice and compared when CTDB doesn't have it, and ejected. While the next disc is read, the last one is written
+as an album of FLAC files, each checked against the disc's audio before it's kept, and tagged from your own
+[music-id](https://github.com/strongthium/music-id) server, which knows a disc from its table of contents alone.
+Several drives each back up their own disc at the same time.
 
-**It isn't finished.** Nothing reads a disc yet, and there's no release: this is the window, its settings and the
-groundwork for reading. The README and the manual come with the first release.
+It runs on Windows 10 and 11, is one file of about 800 KB with nothing to install, and asks nothing of MusicBrainz or
+AcoustID themselves: their data comes from your music-id server.
+
+![The Discs page](docs/discs.png)
+
+**[The manual](docs/README.md)** goes through every window, with what each part does and how to use it.
+
+Each drive, with the disc in it and how far it has got: here F: reading at 14.6 times a CD's playing speed, and G:'s
+disc read, ejected and being written while it waits for the next.
+
+## A tour
+
+The pictures are of made-up sample data (`cd-keeper --sample`): two drives, and the albums of some made-up bands.
+
+### Discs
+
+![The Discs page, dark](docs/discs-dark.png)
+
+Every CD drive, each with its own **Use this drive** switch: a drive switched off is left alone, not read and not
+ejected. With **start as soon as a disc is in a drive** on (as it is to begin with), there's nothing to press: put a
+disc in, take it out when it's ejected, put the next one in. It follows Windows' light or dark mode and accent colour.
+
+### Queue
+
+![The Queue](docs/queue.png)
+
+The discs since CD Keeper started: being read, read and waiting to be written, being written, and kept. Writing is one
+queue for every drive, so a drive is free for its next disc the moment its last is ejected.
+
+### Kept
+
+![The Kept page](docs/kept.png)
+
+Every album kept, with how it was checked: *Every track matches CTDB (24)* says 24 other people's copies of the disc are
+the same as this one. **Change the album…** tags a disc as another release (another country's pressing, say) without
+the disc.
+
+### Needs tags
+
+![Needs tags](docs/needs-tags.png)
+
+A disc music-id doesn't know is kept anyway, named from its CD-Text if it has any, and waits here. It's tagged by itself
+as soon as music-id knows it: music-id is asked again when CD Keeper starts, every six hours, and when **Ask music-id
+again** is pressed. A disc that wouldn't read the same twice, or that doesn't match CTDB, is listed here too, to be
+read again.
+
+### Which album is this?
+
+<img src="docs/pick.png" width="76%" alt="Which album is this?">
+
+**Choose the album…** finds the disc in music-id: by its own ID, by its tracks' lengths, by the album's name, or by a
+MusicBrainz release's address. Only discs of a release with as many tracks as this one are offered, closest in length
+first. **Type the details** tags it with what you type instead.
+
+### Settings
+
+![Settings](docs/settings.png)
+
+Your music-id server and its key, where the albums go and how they're named, what happens to each disc, the drives and
+their read offsets, checking, covers, and the tray.
+
+## What a disc goes through
+
+| | |
+|---|---|
+| **Looked at** | its table of contents, CD-Text and disc IDs, in a second or two. A disc kept already is ejected without being read again |
+| **Read** | once through at the drive's fastest, with the drive's C2 error bits (where it gives them) and the catalog number and ISRCs from the disc's sub-channel, in the same reads. Meanwhile music-id is asked what the disc is, and CTDB what other copies of it hold |
+| **Checked** | each track's checksum against CTDB's. A track that doesn't match is read again and compared. A disc CTDB doesn't have is read a second time, every sector, and compared. A sector with a C2 error, or that read differently twice, is read again fresh from the disc until two reads agree |
+| **Ejected** | as soon as the audio is known good, or after 10 minutes of reading damaged parts again (a setting): it's kept all the same, and listed to be read again |
+| **Written** | one FLAC file a track, encoded on every processor but one. Each file is decoded again and compared with the disc's audio before it's kept. Then the cover, a cue sheet and a log beside them |
+| **Tagged** | from music-id: of the releases the disc may be, the one whose barcode, ISRCs or CD-Text are the disc's; then one from your preferred countries; then music-id's own order (official, not a compilation, earliest first). With the cover from the Cover Art Archive, at the size you choose |
+
+Each drive's read offset (how far its reads are from where they should be) is found from CTDB with the first disc CTDB
+has, and kept for the next. On a USB DVD writer, a 54-minute disc was read in 3 minutes 44 seconds, 14.5 times its
+playing speed on average (8 times at the disc's start, 20 at its edge), and all its tracks matched CTDB.
+
+## The files
+
+```
+D:\Music\
+  Ada Band\
+    Live at the Hall (1997)\
+      1-01 Opening.flac             a disc of more than one: the disc number first
+      ...
+      2-05 Last Song.flac
+      cover.jpg                     the whole cover; a smaller one is inside each file
+      Live at the Hall (disc 1).cue
+      Live at the Hall (disc 1).log
+      Live at the Hall (disc 2).cue
+      Live at the Hall (disc 2).log
+```
+
+The folders and names are patterns in Settings (`{album artist}\{album} ({year})` and `{track} {title}` to begin
+with). Every disc of an album goes in its one folder. The tags are those Picard writes, with MusicBrainz's IDs, so other
+taggers and music servers read them as their own. The log says how the disc was read and checked; the cue sheet,
+with its gaps appended, burns it back as it was.
+
+## Using it
+
+Download a zip from [Releases](../../releases/latest), or take the `.exe` straight from [`public/`](public), which
+always holds the latest build: `cd-keeper.exe`, for Windows 10 and 11 on x64 PCs. It runs on the
+[.NET 10 Desktop Runtime](https://dotnet.microsoft.com/download/dotnet/10.0) or a later one installed on the PC, which
+Microsoft Update keeps patched. Without it, Windows offers to download it.
+
+It needs a [music-id](https://github.com/strongthium/music-id) server, version 1.0.0.9 or later, which looks discs up:
+on the same PC (`http://127.0.0.1:7845`, to begin with) or another. Without one, discs are still read, checked and kept,
+and named from their CD-Text, waiting in **Needs tags**.
+
+1. Run `cd-keeper.exe`. In **Settings**, put in your music-id server's address (and key, if it has one) and press
+   **Test**, and choose your **Music folder**.
+2. Put a CD in. When it's ejected, put in the next.
+
+Closing the window leaves it working in the tray, where it says when a disc is kept or needs a hand. **Quit CD
+Keeper** is in the tray icon's menu.
+
+From the command line:
+
+```
+cd-keeper --minimized          # starts in the tray
+cd-keeper --data D:\Try        # settings, library and cache in that folder, not your own
+cd-keeper --sample             # the made-up drives and albums of the pictures, nothing read or written
+cd-keeper --theme dark         # light or dark, rather than following Windows
+cd-keeper --sample --page kept # opens on discs, queue, kept, tags or settings
+```
+
+## About and updates
+
+**About** (at the bottom of the side, in a window of its own) says who makes CD Keeper, with links to Strongthium, and asks GitHub whether there's a newer version. If there is, **Update** downloads the release, checks it against the release's `SHA256SUMS`, replaces the program and starts it again. If the program's folder can't be changed without an administrator, it says so, and **What's new** leads to the release to download by hand. The checksums come with the release, so they catch a damaged download, not a tampered release.
+
+GitHub is asked when About is first opened, after that only when it's opened an hour or more after the last answer, and when **Check again** is pressed. `api.github.com` sees that the question came from your address, and which program and version asked.
+
+## Your data
+
+| | |
+|---|---|
+| Your music-id server | each disc's table of contents, and what you search for in **Which album is this?**. Nothing else is asked about your discs anywhere else |
+| CTDB (`db.cue.tools`) | each disc's table of contents, once: the answer is kept, so a disc put in again asks nothing. Switch it off in Settings, and every disc is read twice instead |
+| The Cover Art Archive | the covers of the releases music-id names, once each |
+| GitHub | only from **About**, as above |
+
+The settings are in `%AppData%\cd-keeper\settings.json` (the music-id key protected for your Windows account only).
+The list of discs kept, and the saved answers and covers, are in `%LocalAppData%\cd-keeper`. While a disc is read, its
+audio is kept in a work file in the music folder's `.cd-keeper` folder, deleted once the disc is written. AccurateRip
+isn't asked.
 
 ## Building
 
-The .NET 10 SDK or a later one, on Windows:
+You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download) or a later one.
 
 ```
-build.cmd
+.\build.ps1                 # tests, then the program into public\  (or double-click build.cmd)
+.\build.ps1 -Bump revision  # the same as a new version: 1.0.0.0 -> 1.0.0.1
 ```
 
-runs the tests and puts `cd-keeper.exe` in `public\`. It runs on the .NET 10 Desktop Runtime or a later one.
-`build.cmd -Bump revision` builds the next version. A push to the `deploy` branch builds and releases it on GitHub.
+`build.ps1` runs the tests (`-SkipTests` skips them), publishes the program, and replaces what's in
+[`public/`](public) with it, its `SHA256SUMS` and the `VERSION` it was built as.
+
+The version is in [`VERSION`](VERSION), `major.minor.patch.revision`, and every build reads it. `-Bump major|minor|patch|revision` or
+`-Version 2.0.0.0` builds a new one, and `VERSION` is changed once that build has succeeded, so the version in the
+repository is always the one in `public/`.
+
+For working on it:
+
+```
+dotnet build
+dotnet test
+dotnet run --project src/CdKeeper -- --sample
+```
+
+| Folder | What's in it |
+|---|---|
+| [`src/CdKeeper.Core`](src/CdKeeper.Core) | the drives (SCSI pass-through: the table of contents, CD-Text, the sub-channel, reading with C2 error bits, ejecting), disc IDs, reading and reading again, CTDB and its checksums, the FLAC encoder and decoder, tags, covers, cue sheets and logs, the music-id client, and the line every drive's discs go through |
+| [`src/CdKeeper`](src/CdKeeper) | the window (WPF, with its Fluent theme) and the tray |
+| [`tests/CdKeeper.Tests`](tests/CdKeeper.Tests) | tests of the core, on a made-up drive that plays made-up discs and can be told to read wrong, slowly or at an offset, with made-up answers from music-id, CTDB and the Cover Art Archive. No test needs a real drive |
+| [`public`](public) | the latest build, made by `build.ps1` |
+| [`build.ps1`](build.ps1), [`build.cmd`](build.cmd), [`VERSION`](VERSION) | the builder, and the version it builds |
+
+`master` holds the source. A push to `deploy` (a merge into it counts) runs
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which:
+
+1. runs the tests on Windows;
+2. builds the x64 program, one `.exe`;
+3. publishes release `v<VERSION>` with its zip and `SHA256SUMS`. A version is released once: to release
+   again, raise it first (`build.ps1 -Bump revision`).
+
+## Strongthium open-source tools
+
+The other free, MIT-licensed tools from Strongthium Labs, each built by GitHub Actions from its source at [github.com/strongthium](https://github.com/strongthium):
+
+<table>
+  <tr>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/emudhra-security-patch"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/certificate.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/certificate.svg" width="48" height="48" alt="Strongthium eMudhra Security Patch icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/emudhra-security-patch"><b>Strongthium eMudhra Security Patch</b></a><br>
+      <sub><b>Certificate trust-store patch for Windows and Linux.</b> Finds eMudhra's G3B and G3C intermediate CAs, and the roots above them, and distrusts them.</sub>
+    </td>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/folder-size"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/treemap.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/treemap.svg" width="48" height="48" alt="Strongthium Folder Size icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/folder-size"><b>Strongthium Folder Size</b></a><br>
+      <sub><b>Fast disk space analyzer for Windows.</b> Every folder added up, largest first, as a tree, a treemap, the largest files and the space by type.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/health-reminder"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/pill.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/pill.svg" width="48" height="48" alt="Strongthium Health Reminder icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/health-reminder"><b>Strongthium Health Reminder</b></a><br>
+      <sub><b>Medication reminder, pill identifier and meal planner for Windows.</b> Insistent reminders of pills, meals and water, with a picture of the very pill to take.</sub>
+    </td>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/host-dossier"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/dossier.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/dossier.svg" width="48" height="48" alt="Strongthium Host Dossier icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/host-dossier"><b>Strongthium Host Dossier</b></a><br>
+      <sub><b>Domain and IP lookup tool for Windows and Linux.</b> WHOIS, DNS, TLS, open ports and every mail record of a domain or an address, in one report.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/music-id"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/music.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/music.svg" width="48" height="48" alt="Strongthium Music ID icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/music-id"><b>Strongthium Music ID</b></a><br>
+      <sub><b>Song identification server for Linux and Windows.</b> A song found by its fingerprint or its names, from MusicBrainz and AcoustID data kept on your own machine.</sub>
+    </td>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/outbound-watch"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/outbound.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/outbound.svg" width="48" height="48" alt="Strongthium Outbound Watch icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/outbound-watch"><b>Strongthium Outbound Watch</b></a><br>
+      <sub><b>Outbound connection monitor for Windows.</b> Where every program on your PC connects to, live and as history, and a warning when one goes somewhere new.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/raw-convert"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/camera.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/camera.svg" width="48" height="48" alt="Strongthium RAW Convert icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/raw-convert"><b>Strongthium RAW Convert</b></a><br>
+      <sub><b>Batch CR2 to PNG and TIFF converter for Windows.</b> Folders of Canon RAW photos made lossless PNG or TIFF at full size, with the date, camera and GPS kept.</sub>
+    </td>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/video-dispatch"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/video.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/video.svg" width="48" height="48" alt="Strongthium Video Dispatch icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/video-dispatch"><b>Strongthium Video Dispatch</b></a><br>
+      <sub><b>TikTok and YouTube uploader and video editor for Windows.</b> One video queued to TikTok, YouTube and Shorts, cut and trimmed with Windows' own tools.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/webdav-server"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/webdav.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/webdav.svg" width="48" height="48" alt="Strongthium WebDAV Server icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/webdav-server"><b>Strongthium WebDAV Server</b></a><br>
+      <sub><b>Self-hosted WebDAV server for Linux and Windows.</b> Files by user or by path, Nextcloud-compatible, with bans and IP, ASN and country whitelists.</sub>
+    </td>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/which-windows"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/usb.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/usb.svg" width="48" height="48" alt="Strongthium Which Windows icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/which-windows"><b>Strongthium Which Windows</b></a><br>
+      <sub><b>Windows installer USB and ISO version checker, for Windows.</b> Which Windows a setup USB drive or ISO installs: every edition, with its version, build and date.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="64" align="center" valign="top">
+      <a href="https://github.com/strongthium/word-link"><picture><source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/dark/link.svg"><img src="https://raw.githubusercontent.com/strongthium/.github/main/profile/icons/light/link.svg" width="48" height="48" alt="Strongthium Word Link icon"></picture></a>
+    </td>
+    <td valign="top">
+      <a href="https://github.com/strongthium/word-link"><b>Strongthium Word Link</b></a><br>
+      <sub><b>Clue finder for word-association party games, for Windows.</b> The board by colour in, a one-word clue out: the word that links the most of yours and keeps clear of the rest.</sub>
+    </td>
+    <td></td>
+    <td></td>
+  </tr>
+</table>
 
 ## More from Strongthium
 
@@ -117,4 +387,4 @@ Strongthium Labs also makes software for running your own servers and Windows PC
 
 ## License
 
-MIT: see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).
