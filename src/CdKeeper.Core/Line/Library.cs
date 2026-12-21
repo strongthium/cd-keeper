@@ -1,0 +1,145 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Strongthium.CdKeeper.Drives;
+
+namespace Strongthium.CdKeeper.Line;
+
+/// <summary>How a kept disc stands.</summary>
+public enum DiscStanding
+{
+    /// <summary>Kept, tagged from music-id, and every track checked (CTDB, or read twice the same).</summary>
+    Kept,
+    /// <summary>Kept, but music-id didn't know it: tagged from the disc itself, waiting to be tagged.</summary>
+    NeedsTags,
+    /// <summary>Kept, but some of it never read the same twice, or didn't match CTDB: to be read again.</summary>
+    ReadAgain,
+}
+
+/// <summary>
+/// A disc CD Keeper has kept: enough to know it again (its disc ID), to tag it again without the disc (its table of
+/// contents and codes), and where its files are.
+/// </summary>
+public sealed class DiscRecord
+{
+    public string DiscId { get; set; } = "";
+    public DateTimeOffset When { get; set; }
+    public DiscStanding Standing { get; set; }
+    public string Title { get; set; } = "";
+    public string Artist { get; set; } = "";
+    public string? ReleaseMbid { get; set; }
+    public int DiscNumber { get; set; } = 1;
+    public int DiscTotal { get; set; } = 1;
+    public string Folder { get; set; } = "";
+    public List<string> Files { get; set; } = [];
+    /// <summary>Each track: number, start, whether it's audio, pre-emphasis, copy permitted; then the lead-out.</summary>
+    public List<int[]> Tracks { get; set; } = [];
+    public int LeadOut { get; set; }
+    public string? Catalog { get; set; }
+    public Dictionary<int, string> Isrcs { get; set; } = [];
+    /// <summary>Where each track's indexes start: "track.index" to sector.</summary>
+    public Dictionary<string, int> Indexes { get; set; } = [];
+    /// <summary>What happened, in a line: "Every track matches CTDB (18)", "3 sectors never read the same twice".</summary>
+    public string Result { get; set; } = "";
+    public bool Accurate { get; set; }
+
+    [JsonIgnore]
+    public DiscLayout Layout => new([.. Tracks.Select(t => new TrackEntry(t[0], t[1], t[2] != 0, t[3] != 0, t[4] != 0))], LeadOut);
+
+    [JsonIgnore]
+    public DiscInfo Disc => new(Layout, null, Catalog, Isrcs);
+
+    [JsonIgnore]
+    public IReadOnlyDictionary<(int Track, int Index), int> IndexPoints =>
+        Indexes.Select(p => (Key: p.Key.Split('.'), p.Value)).Where(p => p.Key.Length == 2)
+            .ToDictionary(p => (int.Parse(p.Key[0], System.Globalization.CultureInfo.InvariantCulture), int.Parse(p.Key[1], System.Globalization.CultureInfo.InvariantCulture)), p => p.Value);
+
+    public static List<int[]> TracksOf(DiscLayout layout) =>
+        [.. layout.Tracks.Select(t => new[] { t.Number, t.Start, t.Audio ? 1 : 0, t.PreEmphasis ? 1 : 0, t.CopyPermitted ? 1 : 0 })];
+}
+
+/// <summary>
+/// The discs CD Keeper has kept, in <c>%LocalAppData%\cd-keeper\library.json</c>: what the Kept, Needs tags and Read
+/// again pages list, how a disc put in again is known, and what tagging later works from. Safe to use from every line
+/// at once.
+/// </summary>
+public sealed class Library
+{
+    private readonly string path;
+    private readonly Lock gate = new();
+    private readonly List<DiscRecord> records;
+
+    public Library(string path)
+    {
+        this.path = path;
+        records = Load(path);
+    }
+
+    public static string DefaultPath { get; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cd-keeper", "library.json");
+
+    public event EventHandler? Changed;
+
+    public List<DiscRecord> All
+    {
+        get { lock (gate) return [.. records]; }
+    }
+
+    public DiscRecord? Find(string discId)
+    {
+        lock (gate) return records.LastOrDefault(r => r.DiscId == discId);
+    }
+
+    /// <summary>The discs of a release kept so far, by disc number: "disc 1 of 3 kept, 2 and 3 to go".</summary>
+    public List<int> DiscsOf(string releaseMbid)
+    {
+        lock (gate) return [.. records.Where(r => r.ReleaseMbid == releaseMbid).Select(r => r.DiscNumber).Distinct().Order()];
+    }
+
+    /// <summary>Adds a disc, or puts it in the place of the record with the same disc ID and folder.</summary>
+    public void Put(DiscRecord record)
+    {
+        lock (gate)
+        {
+            records.RemoveAll(r => r.DiscId == record.DiscId && string.Equals(r.Folder, record.Folder, StringComparison.OrdinalIgnoreCase));
+            records.Add(record);
+            Save();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public void Replace(DiscRecord old, DiscRecord updated)
+    {
+        lock (gate)
+        {
+            records.Remove(old);
+            records.Add(updated);
+            Save();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void Save()
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path + ".new", JsonSerializer.Serialize(records, LibraryJson.Default.ListDiscRecord));
+        File.Move(path + ".new", path, overwrite: true);
+    }
+
+    private static List<DiscRecord> Load(string path)
+    {
+        if (!File.Exists(path)) return [];
+        try
+        {
+            return JsonSerializer.Deserialize(File.ReadAllText(path), LibraryJson.Default.ListDiscRecord) ?? [];
+        }
+        catch (JsonException)
+        {
+            // A damaged library isn't the albums: they're still on disk. Keep it aside and start a new one.
+            File.Move(path, path + ".damaged", overwrite: true);
+            return [];
+        }
+    }
+}
+
+[JsonSourceGenerationOptions(WriteIndented = true, PropertyNamingPolicy = JsonKnownNamingPolicy.SnakeCaseLower, UseStringEnumConverter = true)]
+[JsonSerializable(typeof(List<DiscRecord>))]
+internal sealed partial class LibraryJson : JsonSerializerContext;

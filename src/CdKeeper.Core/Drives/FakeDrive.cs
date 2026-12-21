@@ -160,6 +160,11 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
 
     public bool Ejected { get; private set; }
 
+    /// <summary>Every sector read since the drive was made, whatever discs were in it.</summary>
+    public long SectorsRead => Interlocked.Read(ref sectorsRead);
+
+    private long sectorsRead;
+
     public int SpeedAsked { get; private set; }
 
     public event EventHandler? MediaChanged;
@@ -217,6 +222,7 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
         for (var i = 0; i < count; i++)
         {
             var at = sector + i;
+            Interlocked.Increment(ref sectorsRead);
             int times;
             lock (gate)
             {

@@ -8,6 +8,8 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <RuntimeIdentifiers>win-x64</RuntimeIdentifiers>
     <UseWPF>true</UseWPF>
+    <!-- LibraryImport (user32) is unsafe code. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <AssemblyName>cd-keeper</AssemblyName>
     <RootNamespace>Strongthium.CdKeeper.App</RootNamespace>
     <ApplicationIcon>Assets\cd-keeper.ico</ApplicationIcon>

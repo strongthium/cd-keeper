@@ -12,17 +12,15 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        AutoPlay.Quiet(this);
         Logo.Source = App.Icon;
         Icon = App.Icon;
         pages = new()
         {
             ["discs"] = () => new DiscsPage(),
-            ["queue"] = () => new EmptyPage("Queue", "\uE823", "Nothing waiting",
-                "Discs that have been read go here while they're encoded and tagged, after the drive has ejected them."),
-            ["kept"] = () => new EmptyPage("Kept", "\uE93C", "No albums kept yet",
-                "The albums backed up since CD Keeper started go here, with how each was checked."),
-            ["tags"] = () => new EmptyPage("Needs tags", "\uE8EC", "Nothing needs a hand",
-                "Discs music-id didn't know are kept anyway and wait here, to be tagged when music-id knows them or you pick the album."),
+            ["queue"] = () => new ListPage(ListKind.Queue),
+            ["kept"] = () => new ListPage(ListKind.Kept),
+            ["tags"] = () => new ListPage(ListKind.NeedsTags),
             ["settings"] = () => new SettingsPage(),
         };
         var start = Program.StartPage is { } asked && pages.ContainsKey(asked) ? asked : "discs";

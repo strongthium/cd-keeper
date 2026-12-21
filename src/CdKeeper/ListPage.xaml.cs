@@ -1,0 +1,103 @@
+using System.Diagnostics;
+using System.Windows;
+using System.Windows.Controls;
+using Strongthium.CdKeeper.Line;
+
+namespace Strongthium.CdKeeper.App;
+
+/// <summary>A disc in one of the lists.</summary>
+public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder)
+{
+    public Visibility FolderShown => Folder is not null && Directory.Exists(Folder) ? Visibility.Visible : Visibility.Collapsed;
+}
+
+/// <summary>Which list a page shows.</summary>
+public enum ListKind { Queue, Kept, NeedsTags }
+
+/// <summary>
+/// The Queue (discs read and being written, and those done this time), Kept (every album kept), and Needs tags (discs
+/// music-id didn't know, and those to be read again), kept up to date as the line goes.
+/// </summary>
+public sealed partial class ListPage : UserControl
+{
+    private readonly ListKind kind;
+
+    public ListPage(ListKind kind)
+    {
+        InitializeComponent();
+        this.kind = kind;
+        (TitleText.Text, EmptyGlyph.Text, EmptyHeading.Text, EmptyDetail.Text) = kind switch
+        {
+            ListKind.Queue => ("Queue", "\uE823", "Nothing on its way",
+                "Discs that have been read go here while they're tagged and written, after the drive has ejected them, and stay here once they're kept."),
+            ListKind.Kept => ("Kept", "\uE93C", "No albums kept yet", "Every album CD Keeper keeps goes here, with how it was checked."),
+            _ => ("Needs tags", "\uE8EC", "Nothing needs a hand",
+                "Discs music-id didn't know are kept anyway and wait here, to be tagged when it knows them; and discs to be read again."),
+        };
+        AskButton.Visibility = kind == ListKind.NeedsTags && App.Keeper is not null ? Visibility.Visible : Visibility.Collapsed;
+        if (App.Keeper is { } keeper) keeper.Changed += _ => Dispatcher.BeginInvoke(Show);
+        if (App.Library is { } library) library.Changed += (_, _) => Dispatcher.BeginInvoke(Show);
+        Show();
+    }
+
+    private void Show()
+    {
+        var items = kind switch
+        {
+            ListKind.Queue => Queue(),
+            ListKind.Kept => Records(DiscStanding.Kept),
+            _ => [.. Records(DiscStanding.NeedsTags), .. Records(DiscStanding.ReadAgain)],
+        };
+        Items.ItemsSource = items;
+        Empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        Summary.Text = kind switch
+        {
+            ListKind.Queue => items.Count == 0 ? "" : $"{items.Count} discs since CD Keeper started.",
+            ListKind.Kept => items.Count == 0 ? "" : $"{items.Count} discs kept, in {App.Settings.MusicFolder}.",
+            _ => items.Count == 0 ? "" : "Tagged as soon as music-id knows them: it's asked when CD Keeper starts, every six hours, and when you ask.",
+        };
+    }
+
+    private static List<ListItem> Queue() =>
+        App.Keeper is not { } keeper ? [] : [.. keeper.Jobs.Where(j => j.Stage is not (Stage.Looking or Stage.NotAudio)).Select(j => new ListItem(
+            j.Stage switch { Stage.Done => "\uE73E", Stage.Failed => "\uE783", Stage.AlreadyKept => "\uE946", _ => "\uE823" },
+            j.Title.Length > 0 ? j.Title : "An audio CD",
+            $"{(j.Artist.Length > 0 ? j.Artist + " · " : "")}{j.Drive.Letter} · {j.Started:HH:mm}",
+            j.Stage switch
+            {
+                Stage.Reading or Stage.ReadingAgain or Stage.Checking => "Being read: " + j.Message,
+                Stage.Waiting => "Read and ejected: waiting to be written.",
+                Stage.Writing => j.Message,
+                _ => j.Message,
+            },
+            j.Record?.Folder))];
+
+    private static List<ListItem> Records(DiscStanding standing) =>
+        App.Library is not { } library ? [] : [.. library.All.Where(r => r.Standing == standing).OrderByDescending(r => r.When).Select(r => new ListItem(
+            standing switch { DiscStanding.Kept => "\uE93C", DiscStanding.NeedsTags => "\uE8EC", _ => "\uE7BA" },
+            r.Title,
+            $"{r.Artist}" + (r.DiscTotal > 1 ? $" · disc {r.DiscNumber} of {r.DiscTotal}" : "") + $" · {r.When:yyyy-MM-dd HH:mm}",
+            r.Result,
+            r.Folder))];
+
+    private async void Ask_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Keeper is not { } keeper) return;
+        AskButton.IsEnabled = false;
+        try
+        {
+            var tagged = await keeper.RecheckAsync();
+            Summary.Text = tagged == 0 ? "music-id doesn't know any of these yet." : $"Tagged {tagged} disc{(tagged == 1 ? "" : "s")}: they're on the Kept page now.";
+        }
+        finally
+        {
+            AskButton.IsEnabled = true;
+        }
+    }
+
+    private void Open_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: ListItem { Folder: { } folder } } && Directory.Exists(folder))
+            Process.Start(new ProcessStartInfo(folder) { UseShellExecute = true })?.Dispose();
+    }
+}

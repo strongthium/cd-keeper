@@ -3,10 +3,11 @@ using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 using Strongthium.CdKeeper.Drives;
+using Strongthium.CdKeeper.Line;
 
 namespace Strongthium.CdKeeper.App;
 
-/// <summary>A drive on the Discs page, and what's in it: it changes as discs go in and out.</summary>
+/// <summary>A drive on the Discs page, and what's in it: it changes as discs go in and out, and through the line.</summary>
 public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
 {
     public ICdDrive Drive { get; } = drive;
@@ -16,6 +17,10 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     public string Status { get => status; set => Set(ref status, value); }
     public string Detail { get => detail; set => Set(ref detail, value); }
     public string Codes { get => codes; set => Set(ref codes, value); }
+    /// <summary>How far the disc's read has got, from 0 to 100; shown while there's a read.</summary>
+    public double Progress { get => progress; set => Set(ref progress, value); }
+    public Visibility ProgressShown { get => progressShown; set => Set(ref progressShown, value); }
+    public Visibility StartShown { get => startShown; set => Set(ref startShown, value); }
 
     /// <summary>Whether CD Keeper uses the drive: switched off, it's left alone, not watched, read or ejected.</summary>
     public bool Use
@@ -25,7 +30,7 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
         {
             if (use == value) return;
             use = value;
-            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Use)));
+            Changed(nameof(Use));
             UseChanged?.Invoke(this, EventArgs.Empty);
         }
     }
@@ -33,30 +38,37 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     public event EventHandler? UseChanged;
 
     private string status = "Looking…", detail = "", codes = "";
+    private double progress;
+    private Visibility progressShown = Visibility.Collapsed, startShown = Visibility.Collapsed;
     private bool use;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
-    private void Set(ref string field, string value, [CallerMemberName] string? name = null)
+    private void Changed(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+
+    private void Set<T>(ref T field, T value, [CallerMemberName] string? name = null)
     {
-        if (field == value) return;
+        if (EqualityComparer<T>.Default.Equals(field, value)) return;
         field = value;
-        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
+        Changed(name!);
     }
+
+    /// <summary>Set without saying so, when the row is first made.</summary>
+    public void StartAs(bool used) => use = used;
 
     public void ShowOff()
     {
         Status = "Not used";
         Detail = "Switched off: CD Keeper leaves this drive alone. Switch it on to back up the discs put in it.";
         Codes = "";
+        ProgressShown = StartShown = Visibility.Collapsed;
     }
 
-    /// <summary>Set without saying so, when the row is first made.</summary>
-    public void StartAs(bool used) => use = used;
-
-    /// <summary>Shows what's in the drive.</summary>
-    public void Show(DiscInfo? disc, string? problem = null)
+    /// <summary>Shows what's in the drive, when the line isn't at it.</summary>
+    public void Show(DiscInfo? disc, string? problem, bool canStart)
     {
+        ProgressShown = Visibility.Collapsed;
+        StartShown = disc is not null && canStart ? Visibility.Visible : Visibility.Collapsed;
         if (problem is not null)
         {
             Status = "Couldn't read the disc";
@@ -67,97 +79,131 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
         if (disc is null)
         {
             Status = "No disc";
-            Detail = "Waiting for a disc.";
+            Detail = App.Settings.StartOnInsert ? "Put a CD in: it's backed up, then ejected." : "Waiting for a disc.";
             Codes = "";
             return;
         }
         var tracks = disc.Layout.AudioTracks.Count();
-        var data = disc.Layout.Tracks.Count - tracks;
         Status = disc.CdText is { Album: { } album } text ? (text.AlbumArtist is { } artist ? $"{album}, by {artist}" : album) : "An audio CD";
-        Detail = $"{tracks} tracks, {disc.Seconds / 60}:{disc.Seconds % 60:00}" + (data > 0 ? $", and {data} data track{(data == 1 ? "" : "s")}" : "")
-            + (disc.CdText is null ? ". No CD-Text." : ". CD-Text from the disc.");
-        Codes = $"Disc ID {disc.DiscId} · freedb {disc.FreedbId}" + (disc.Catalog is { } barcode ? $" · barcode {barcode}" : "")
-            + (disc.Isrcs.Count > 0 ? $" · ISRCs for {disc.Isrcs.Count} of {tracks} tracks" : "");
+        Detail = $"{tracks} tracks, {disc.Seconds / 60}:{disc.Seconds % 60:00}" + (disc.CdText is null ? "." : ". CD-Text from the disc.");
+        Codes = $"Disc ID {disc.DiscId}";
+    }
+
+    /// <summary>Shows a disc on its way through the line.</summary>
+    public void Show(DiscJob job)
+    {
+        var name = job.Title.Length > 0 ? (job.Artist.Length > 0 ? $"{job.Title}, by {job.Artist}" : job.Title) : "An audio CD";
+        Status = job.Stage switch
+        {
+            Stage.Looking => "Looking at the disc…",
+            Stage.Reading => $"Reading {name}" + (job.Speed > 0 ? $", at {job.Speed:0.0}x" : ""),
+            Stage.Checking => $"Checking {name} against CTDB",
+            Stage.ReadingAgain => $"Reading {name} again, to compare",
+            Stage.Waiting or Stage.Writing => $"{name}: read, and ejected",
+            Stage.Done => $"Kept: {name}",
+            Stage.AlreadyKept => $"Already kept: {name}",
+            Stage.NotAudio => "Not an audio CD",
+            _ => $"Not kept: {name}",
+        };
+        Detail = job.Stage is Stage.Waiting or Stage.Writing ? "Being written. Put the next disc in." : job.Message;
+        Codes = job.Disc is { } disc ? $"Disc ID {disc.DiscId}" : "";
+        ProgressShown = job.Stage is Stage.Reading or Stage.ReadingAgain && job.Done is not null ? Visibility.Visible : Visibility.Collapsed;
+        Progress = (job.Done ?? 0) * 100;
+        StartShown = Visibility.Collapsed;
     }
 }
 
 /// <summary>
-/// The PC's CD drives and what's in each, kept up to date as discs go in and out. Each drive is read on a thread of its
-/// own, so one slow to spin up never holds up another. Backing up comes with each drive's line.
+/// The PC's CD drives and what's in each, as discs go in and out and through the line: each drive reads its own disc,
+/// at the same time as the others.
 /// </summary>
 public sealed partial class DiscsPage : UserControl
 {
     private readonly List<DriveRow> rows = [];
+    private readonly Dictionary<ICdDrive, EventHandler> watching = [];
 
     public DiscsPage()
     {
         InitializeComponent();
         Loaded += (_, _) => { if (rows.Count == 0) Find(); };
-        Dispatcher.ShutdownStarted += (_, _) => Close();
+        if (App.Keeper is { } keeper) keeper.Changed += job => Dispatcher.BeginInvoke(() => Show(job));
     }
 
     private void Refresh_Click(object sender, RoutedEventArgs e)
     {
-        Close();
-        Find();
+        foreach (var row in rows) Look(row);
+    }
+
+    private void Start_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { DataContext: DriveRow row } && App.Keeper is { } keeper) keeper.Begin(row.Drive);
     }
 
     private void Find()
     {
-        var problems = new List<string>();
-        // Every drive is listed, virtual ones too, each with its switch.
-        IEnumerable<ICdDrive> drives = Program.Sample ? SampleDrives() : WindowsDrive.FindAll(includeVirtual: true, problems);
+        IEnumerable<ICdDrive> drives = App.Keeper?.Drives ?? (Program.Sample ? SampleDrives() : []);
         foreach (var drive in drives)
         {
             var row = new DriveRow(drive);
             row.StartAs(App.Settings.Uses(drive));
             rows.Add(row);
-            EventHandler changed = (_, _) => Look(row);
             row.UseChanged += (_, _) =>
             {
-                App.Settings.Use(drive, row.Use);
-                App.SaveSettings();
-                Watch(row, changed);
-                ShowSummary(problems);
+                App.Store.Update(s => s.Use(drive, row.Use));
+                App.Keeper?.Watch(drive);
+                Watch(row);
+                ShowSummary();
             };
-            Watch(row, changed);
+            Watch(row);
         }
-        Drives.ItemsSource = null;
         Drives.ItemsSource = rows;
-        ShowSummary(problems);
+        ShowSummary();
     }
 
-    /// <summary>Watches and reads a drive that's on; leaves one that's off alone.</summary>
-    private void Watch(DriveRow row, EventHandler changed)
+    /// <summary>Shows what's in a drive that's on as discs go in and out; the line does the rest.</summary>
+    private void Watch(DriveRow row)
     {
-        row.Drive.MediaChanged -= changed;
+        if (watching.Remove(row.Drive, out var old)) row.Drive.MediaChanged -= old;
         if (!row.Use)
         {
             row.ShowOff();
             return;
         }
+        EventHandler changed = (_, _) =>
+        {
+            // With "start as soon as a disc is put in", the line is at it already: its changes say what's going on.
+            if (!App.Settings.StartOnInsert || App.Keeper is null) Look(row);
+        };
+        watching[row.Drive] = changed;
         row.Drive.MediaChanged += changed;
         Look(row);
     }
 
-    private void ShowSummary(List<string> problems)
+    private void Show(DiscJob job)
+    {
+        if (rows.FirstOrDefault(r => r.Drive == job.Drive) is not { Use: true } row) return;
+        // A job that has just gone (the disc taken out) leaves the drive to say what's in it.
+        if (App.Keeper is { } keeper && !keeper.Jobs.Contains(job)) Look(row);
+        else row.Show(job);
+    }
+
+    private void ShowSummary()
     {
         var used = rows.Count(r => r.Use);
         Summary.Text = (rows.Count, used) switch
         {
-            (0, _) => "No CD drive was found. Plug one in and look again.",
+            (0, _) => "No CD drive was found. Plug one in and start CD Keeper again.",
             (1, 1) => "One drive.",
             (1, 0) => "One drive, switched off.",
             (_, 0) => $"{rows.Count} drives, all switched off.",
-            _ when used == rows.Count => $"{rows.Count} drives, each with its own disc.",
-            _ => $"{rows.Count} drives, {used} of them used, each with its own disc.",
-        } + (problems.Count > 0 ? " " + string.Join(" ", problems) : "");
+            _ when used == rows.Count => $"{rows.Count} drives, each backing up its own disc.",
+            _ => $"{rows.Count} drives, {used} of them used, each backing up its own disc.",
+        };
     }
 
     /// <summary>Reads what's in a drive, away from the window, and shows it.</summary>
     private void Look(DriveRow row)
     {
-        Dispatcher.BeginInvoke(() => { row.Status = "Looking…"; row.Detail = ""; row.Codes = ""; });
         Task.Run(() =>
         {
             DiscInfo? disc = null;
@@ -170,14 +216,13 @@ public sealed partial class DiscsPage : UserControl
             {
                 problem = exception.Message;
             }
-            Dispatcher.BeginInvoke(() => row.Show(disc, problem));
+            Dispatcher.BeginInvoke(() =>
+            {
+                var job = App.Keeper?.Jobs.FirstOrDefault(j => j.Drive == row.Drive && j.Stage is not (Stage.Done or Stage.AlreadyKept or Stage.Failed or Stage.NotAudio));
+                if (job is not null) row.Show(job);
+                else row.Show(disc, problem, canStart: App.Keeper is not null);
+            });
         });
-    }
-
-    private void Close()
-    {
-        foreach (var row in rows) row.Drive.Dispose();
-        rows.Clear();
     }
 
     /// <summary>Made-up drives and a made-up disc, for the README's pictures.</summary>

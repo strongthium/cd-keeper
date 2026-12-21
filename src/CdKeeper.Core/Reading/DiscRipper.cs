@@ -148,6 +148,16 @@ public static class DiscRipper
     }
 
     /// <summary>
+    /// Makes a read secure after it was made: every sector read a second time and compared, and those that differ read
+    /// again until two reads agree. For a disc CTDB doesn't have, or couldn't be asked about.
+    /// </summary>
+    public static void MakeSecure(ICdDrive drive, DiscRip rip, ReadOptions options, IProgress<ReadProgress>? progress = null, CancellationToken cancel = default)
+    {
+        foreach (var (first, end) in rip.Ranges) ReadAgain(drive, rip, first, end, options, progress, cancel);
+        rip.ReadTwice = true;
+    }
+
+    /// <summary>
     /// Reads sectors a second time in order, as a secure read does, and reads again, fresh, those that came out
     /// differently, until two reads agree: for a track whose checksum didn't match, where the drive gave no sign of what
     /// it read wrong. Returns how many sectors were read differently the second time.
