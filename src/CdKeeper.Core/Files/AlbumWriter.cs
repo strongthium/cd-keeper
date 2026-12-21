@@ -21,9 +21,12 @@ public static class AlbumWriter
     /// <summary>Room in each file for its tags and cover to change later without the audio being written again.</summary>
     public const int Padding = 16 * 1024;
 
+    /// <param name="replacing">The files of an earlier read of this same disc, which this read takes the place of (one to
+    /// be read again, say): those may be written over. Any other file already there is set aside from.</param>
     public static WrittenAlbum Write(IDiscAudio audio, ICdDrive drive, DiscRip rip, AlbumTags album, Cover? cover, Settings settings,
-        Verification? verification, CancellationToken cancel = default)
+        Verification? verification, CancellationToken cancel = default, IReadOnlyCollection<string>? replacing = null)
     {
+        var replaced = new HashSet<string>((replacing ?? []).Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
         var folder = AlbumNames.Folder(settings, album);
         var tracks = audio.Layout.AudioTracks.ToList();
         var names = tracks.Select(t => AlbumNames.FileName(settings, album, album.Tracks.FirstOrDefault(x => x.Number == t.Number)
@@ -31,7 +34,7 @@ public static class AlbumWriter
 
         // The same disc there already: the new copy goes beside it, in a folder of its own.
         var setAside = false;
-        if (names.Any(n => File.Exists(Path.Combine(folder, n))))
+        if (names.Select(n => Path.Combine(folder, n)).Any(path => File.Exists(path) && !replaced.Contains(Path.GetFullPath(path))))
         {
             setAside = true;
             var copy = 2;
@@ -61,7 +64,7 @@ public static class AlbumWriter
             var target = Path.Combine(folder, names[i]);
             var work = target + ".cd-keeper";
             WriteTrack(audio, first, end, work, metadata, cancel);
-            File.Move(work, target, overwrite: false);
+            File.Move(work, target, overwrite: replaced.Contains(Path.GetFullPath(target)));
         });
 
         if (cover is not null) File.WriteAllBytes(Path.Combine(folder, ImageInfo.Of(cover.Whole).Mime == "image/png" ? "cover.png" : "cover.jpg"), cover.Whole);

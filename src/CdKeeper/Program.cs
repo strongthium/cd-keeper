@@ -22,6 +22,9 @@ internal static class Program
     public static bool ShowPick { get; private set; }
     public static string SettingsPath { get; private set; } = Settings.DefaultPath;
 
+    /// <summary>Started with <c>--data</c>: an update starts the new program with it too.</summary>
+    public static bool OwnDataFolder { get; private set; }
+
     /// <summary>Where the library and the cache are: %LocalAppData%\cd-keeper, or the folder <c>--data</c> gives.</summary>
     public static string DataFolder { get; private set; } = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "cd-keeper");
 
@@ -48,6 +51,7 @@ internal static class Program
                 case "--data" when i + 1 < args.Length:
                     DataFolder = Path.GetFullPath(args[++i]);
                     SettingsPath = Path.Combine(DataFolder, "settings.json");
+                    OwnDataFolder = true;
                     break;
                 case "--wait-for" when i + 1 < args.Length && int.TryParse(args[i + 1], out var pid):
                     waitFor = pid;

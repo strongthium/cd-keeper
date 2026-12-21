@@ -27,7 +27,7 @@ public enum Stage
 public sealed class DiscJob(ICdDrive drive)
 {
     public ICdDrive Drive { get; } = drive;
-    public DateTimeOffset Started { get; } = DateTimeOffset.Now;
+    public DateTimeOffset Started { get; private init; } = DateTimeOffset.Now;
     public Stage Stage { get; internal set; } = Stage.Looking;
     /// <summary>How far the stage has got, from 0 to 1, when it can say.</summary>
     public double? Done { get; internal set; }
@@ -39,6 +39,27 @@ public sealed class DiscJob(ICdDrive drive)
     /// <summary>What happened, in a line.</summary>
     public string Message { get; internal set; } = "";
     public DiscRecord? Record { get; internal set; }
+
+    /// <summary>A disc on its way as given, for the sample's pictures: nothing is read.</summary>
+    public static DiscJob Shown(ICdDrive drive, DateTimeOffset started, Stage stage, string title, string artist, string message, double? done = null,
+        double speed = 0, DiscInfo? disc = null, DiscRecord? record = null) =>
+        new(drive) { Started = started, Stage = stage, Title = title, Artist = artist, Message = message, Done = done, Speed = speed, Disc = disc, Record = record };
+
+    /// <summary>How long the read has left, from how far it's got and how fast it goes; null when it can't say.</summary>
+    public TimeSpan? Left => Stage is Stage.Reading or Stage.ReadingAgain && Done is > 0 and < 1 && Speed > 0 && Disc is { } disc
+        ? TimeSpan.FromSeconds((1 - Done.Value) * (disc.Layout.AudioEnd - disc.Layout.Tracks[0].Start) / Cd.SectorsPerSecond / Speed)
+        : null;
+
+    /// <summary>How far the read has got, in a few words: "62% read, about 1 minute left".</summary>
+    public string HowFar
+    {
+        get
+        {
+            var part = Done is { } done ? $"{done:P0}" : "";
+            var left = Left is { } time ? time.TotalSeconds < 50 ? "less than a minute left" : $"about {Math.Max(1, (int)Math.Round(time.TotalMinutes))} minute{(Math.Round(time.TotalMinutes) > 1 ? "s" : "")} left" : "";
+            return string.Join(", ", new[] { part.Length > 0 ? (Message is "Reading" or "" ? $"{part} read" : $"{Message}: {part}") : Message, left }.Where(p => p.Length > 0));
+        }
+    }
 }
 
 /// <summary>
@@ -187,7 +208,9 @@ public sealed class Keeper : IDisposable
             job.Disc = disc;
             job.Title = disc.CdText?.Album ?? "";
             job.Artist = disc.CdText?.AlbumArtist ?? "";
-            if (library.Find(disc.DiscId) is { Standing: DiscStanding.Kept } kept)
+            // A disc kept already (tagged or waiting for tags) is only ejected. One whose files have gone since is read and
+            // kept again, and so is one to be read again: that read takes the place of the last.
+            if (library.Find(disc.DiscId) is { Standing: DiscStanding.Kept or DiscStanding.NeedsTags } kept && kept.Files.All(File.Exists))
             {
                 job.Title = kept.Title;
                 job.Artist = kept.Artist;
@@ -347,10 +370,14 @@ public sealed class Keeper : IDisposable
             var cover = pick is null ? null : await covers.GetAsync(album, settings.CoverSize, cancel);
             Say(job, Stage.Writing, "Writing the files", null);
             WrittenAlbum written;
+            var earlier = library.Find(rip.Disc.DiscId);
             await filing.WaitAsync(cancel);
             try
             {
-                written = await Task.Run(() => AlbumWriter.Write(new RipAudio(rip), job.Drive, rip, album, cover, settings, verification, cancel), cancel);
+                var (earlierCue, earlierLog) = earlier is { Files.Count: > 0 } && Directory.Exists(Path.GetDirectoryName(earlier.Files[0]))
+                    ? Retagger.OwnSheets(Path.GetDirectoryName(earlier.Files[0])!, Path.GetFileName(earlier.Files[0])) : (null, null);
+                written = await Task.Run(() => AlbumWriter.Write(new RipAudio(rip), job.Drive, rip, album, cover, settings, verification, cancel, earlier?.Files), cancel);
+                if (earlier is not null) RemoveEarlier(earlier, earlierCue, earlierLog, written, settings);
             }
             finally
             {
@@ -381,7 +408,8 @@ public sealed class Keeper : IDisposable
                 Result = result,
                 Accurate = accurate,
             };
-            library.Put(record);
+            if (earlier is not null) library.Replace(earlier, record);
+            else library.Put(record);
             job.Record = record;
             Say(job, Stage.Done, result + (written.SetAside ? " A copy was already there: this one is beside it." : ""), 1);
         }
@@ -393,6 +421,20 @@ public sealed class Keeper : IDisposable
         {
             Say(job, Stage.Failed, $"Not written: {exception.Message}", null);
         }
+    }
+
+    /// <summary>What's left of a disc's earlier read once this one is written: its files, cue sheet and log where this
+    /// read didn't write over them, and its folder once nothing of an album is left in it.</summary>
+    private static void RemoveEarlier(DiscRecord earlier, string? cue, string? log, WrittenAlbum written, Settings settings)
+    {
+        var kept = new HashSet<string>([.. written.Files.Select(Path.GetFullPath), written.Log, .. written.CueSheet is { } c ? [c] : Array.Empty<string>()],
+            StringComparer.OrdinalIgnoreCase);
+        foreach (var file in earlier.Files.Concat([cue, log]).OfType<string>())
+            if (!kept.Contains(Path.GetFullPath(file)) && File.Exists(file)) File.Delete(file);
+        if (earlier.Folder.Length == 0 || Retagger.SameFolder(earlier.Folder, written.Folder) || !Directory.Exists(earlier.Folder)) return;
+        if (Directory.EnumerateFiles(earlier.Folder, "*.flac").Any()) return;
+        foreach (var cover in Directory.GetFiles(earlier.Folder, "cover.*")) File.Delete(cover);
+        Retagger.DeleteEmptyParents(earlier.Folder, settings.MusicFolder);
     }
 
     private static string Result(DiscRip rip, Verification? verification, int unverified, AlbumTags album, string asked)

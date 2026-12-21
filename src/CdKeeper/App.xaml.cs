@@ -32,6 +32,11 @@ public sealed partial class App : Application
 
     public static Library? Library { get; private set; }
 
+    /// <summary>The discs on their way and done since CD Keeper started, newest first; the sample's in the sample.</summary>
+    public static IReadOnlyList<DiscJob> Jobs => Keeper?.Jobs ?? sampleJobs;
+
+    private static List<DiscJob> sampleJobs = [];
+
     /// <summary>The PC's CD drives, or the sample's.</summary>
     public static IReadOnlyList<ICdDrive> Drives { get; private set; } = [];
 
@@ -72,9 +77,10 @@ public sealed partial class App : Application
         else
         {
             // The sample shows nothing of this PC's: a made-up music folder, too.
-            Store = new SettingsStore(new Settings { MusicFolder = Sample.MusicFolder }, null);
+            Store = new SettingsStore(Sample.MadeUpSettings(), null);
             Library = Sample.Library();
             Drives = Sample.Drives();
+            sampleJobs = Sample.Jobs(Drives, Library);
         }
         ShowTrayIcon();
         if (!Program.StartMinimized) ShowMainWindow();
@@ -186,7 +192,7 @@ public sealed partial class App : Application
         job.Title.Length == 0 ? "the disc" : job.Artist.Length > 0 && job.Artist != "Unknown artist" ? $"{job.Title}, by {job.Artist}" : job.Title;
 
     /// <summary>Whether to quit: with discs being read or written, only if the owner says so, as they'd be stopped.</summary>
-    private bool MayQuit()
+    public bool MayQuit()
     {
         var busy = Keeper?.Jobs.Count(j => j.Stage is Stage.Reading or Stage.Checking or Stage.ReadingAgain or Stage.Waiting or Stage.Writing) ?? 0;
         if (busy == 0) return true;

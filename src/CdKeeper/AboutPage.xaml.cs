@@ -95,6 +95,8 @@ public sealed partial class AboutPage : UserControl
     private async void Update_Click(object sender, RoutedEventArgs e)
     {
         if (release is null || Environment.ProcessPath is not { } running) return;
+        // Discs on their way would be stopped by the restart: asked first, as quitting does.
+        if (!App.Current.MayQuit()) return;
         var latest = release.Version.ToString(4);
         busy = true;
         UpdateButton.Visibility = CheckButton.Visibility = Visibility.Collapsed;
@@ -123,6 +125,17 @@ public sealed partial class AboutPage : UserControl
         var start = new ProcessStartInfo(running) { UseShellExecute = false };
         start.ArgumentList.Add("--wait-for");
         start.ArgumentList.Add(Environment.ProcessId.ToString());
+        // The new one keeps this one's data folder, or its settings file.
+        if (Program.OwnDataFolder)
+        {
+            start.ArgumentList.Add("--data");
+            start.ArgumentList.Add(Program.DataFolder);
+        }
+        else if (Program.SettingsPath != Settings.DefaultPath)
+        {
+            start.ArgumentList.Add("--settings");
+            start.ArgumentList.Add(Program.SettingsPath);
+        }
         try
         {
             Process.Start(start)?.Dispose();
@@ -132,7 +145,7 @@ public sealed partial class AboutPage : UserControl
             Updater.Undo(running);
             throw;
         }
-        Application.Current.Shutdown();
+        App.Current.Quit();
     }
 
     private async void Check_Click(object sender, RoutedEventArgs e) => await CheckAsync();

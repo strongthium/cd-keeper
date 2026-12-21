@@ -80,12 +80,12 @@ public static class Retagger
         return new WrittenAlbum(folder, [.. names.Select(n => Path.Combine(folder, n))], cuePath, logPath, false);
     }
 
-    private static bool SameFolder(string a, string b) =>
+    internal static bool SameFolder(string a, string b) =>
         string.Equals(Path.GetFullPath(a).TrimEnd('\\'), Path.GetFullPath(b).TrimEnd('\\'), StringComparison.OrdinalIgnoreCase);
 
     /// <summary>The cue sheet that names a disc's first file, and the log beside it; with no such cue sheet, the folder's
     /// log, when it has only one.</summary>
-    private static (string? Cue, string? Log) OwnSheets(string folder, string firstFile)
+    internal static (string? Cue, string? Log) OwnSheets(string folder, string firstFile)
     {
         var line = $"FILE \"{firstFile}\"";
         foreach (var cue in Directory.GetFiles(folder, "*.cue"))
@@ -133,7 +133,7 @@ public static class Retagger
         File.Move(work, path, overwrite: true);
     }
 
-    private static void DeleteEmptyParents(string folder, string root)
+    internal static void DeleteEmptyParents(string folder, string root)
     {
         var top = Path.GetFullPath(root).TrimEnd('\\');
         while (!string.Equals(Path.GetFullPath(folder).TrimEnd('\\'), top, StringComparison.OrdinalIgnoreCase) && Directory.Exists(folder) && !Directory.EnumerateFileSystemEntries(folder).Any())

@@ -36,7 +36,7 @@ public sealed partial class ListPage : UserControl
             _ => ("Needs tags", "\uE8EC", "Nothing needs a hand",
                 "Discs music-id didn't know are kept anyway and wait here, to be tagged when it knows them; and discs to be read again."),
         };
-        AskButton.Visibility = kind == ListKind.NeedsTags && App.Keeper is not null ? Visibility.Visible : Visibility.Collapsed;
+        AskButton.Visibility = kind == ListKind.NeedsTags && (App.Keeper is not null || Program.Sample) ? Visibility.Visible : Visibility.Collapsed;
         if (App.Keeper is { } keeper) keeper.Changed += _ => Dispatcher.BeginInvoke(Show);
         if (App.Library is { } library) library.Changed += (_, _) => Dispatcher.BeginInvoke(Show);
         Show();
@@ -61,13 +61,14 @@ public sealed partial class ListPage : UserControl
     }
 
     private static List<ListItem> Queue() =>
-        App.Keeper is not { } keeper ? [] : [.. keeper.Jobs.Where(j => j.Stage is not (Stage.Looking or Stage.NotAudio)).Select(j => new ListItem(
+        [.. App.Jobs.Where(j => j.Stage is not (Stage.Looking or Stage.NotAudio)).Select(j => new ListItem(
             j.Stage switch { Stage.Done => "\uE73E", Stage.Failed => "\uE783", Stage.AlreadyKept => "\uE946", _ => "\uE823" },
             j.Title.Length > 0 ? j.Title : "An audio CD",
-            $"{(j.Artist.Length > 0 ? j.Artist + " · " : "")}{j.Drive.Letter} · {j.Started:HH:mm}",
+            $"{(j.Artist.Length > 0 ? j.Artist + " · " : "")}" + (j.Record is { DiscTotal: > 1 } r ? $"disc {r.DiscNumber} of {r.DiscTotal} · " : "") + $"{j.Drive.Letter} · {j.Started:HH:mm}",
             j.Stage switch
             {
-                Stage.Reading or Stage.ReadingAgain or Stage.Checking => "Being read: " + j.Message,
+                Stage.Reading or Stage.ReadingAgain => "Being read: " + j.HowFar,
+                Stage.Checking => "Being read: " + j.Message,
                 Stage.Waiting => "Read and ejected: waiting to be written.",
                 Stage.Writing => j.Message,
                 _ => j.Message,
@@ -85,7 +86,11 @@ public sealed partial class ListPage : UserControl
 
     private async void Ask_Click(object sender, RoutedEventArgs e)
     {
-        if (App.Keeper is not { } keeper) return;
+        if (App.Keeper is not { } keeper)
+        {
+            Summary.Text = "This is the sample: music-id isn't asked.";
+            return;
+        }
         AskButton.IsEnabled = false;
         try
         {

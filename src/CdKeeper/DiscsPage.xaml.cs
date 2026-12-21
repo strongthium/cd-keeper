@@ -109,7 +109,12 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
             Stage.NotAudio => "Not an audio CD",
             _ => $"Not kept: {name}",
         };
-        Detail = job.Stage is Stage.Waiting or Stage.Writing ? "Being written. Put the next disc in." : job.Message;
+        Detail = job.Stage switch
+        {
+            Stage.Waiting or Stage.Writing => "Being written. Put the next disc in.",
+            Stage.Reading or Stage.ReadingAgain => job.HowFar,
+            _ => job.Message,
+        };
         Codes = job.Disc is { } disc ? $"Disc ID {disc.DiscId}" : "";
         ProgressShown = job.Stage is Stage.Reading or Stage.ReadingAgain && job.Done is not null ? Visibility.Visible : Visibility.Collapsed;
         Progress = (job.Done ?? 0) * 100;
@@ -231,7 +236,7 @@ public sealed partial class DiscsPage : UserControl
             }
             Dispatcher.BeginInvoke(() =>
             {
-                var job = App.Keeper?.Jobs.FirstOrDefault(j => j.Drive == row.Drive && j.Stage is not (Stage.Done or Stage.AlreadyKept or Stage.Failed or Stage.NotAudio));
+                var job = App.Jobs.FirstOrDefault(j => j.Drive == row.Drive && j.Stage is not (Stage.Done or Stage.AlreadyKept or Stage.Failed or Stage.NotAudio));
                 if (job is not null) row.Show(job);
                 else row.Show(disc, problem, canStart: App.Keeper is not null);
             });

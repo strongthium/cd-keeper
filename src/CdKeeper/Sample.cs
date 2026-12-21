@@ -17,6 +17,13 @@ internal static class Sample
     private static readonly double[] FirstAlbum = [214.4, 187.2, 243.9, 201.5, 176.3, 228.8, 195.0, 263.1, 182.7, 219.6, 240.2, 305.4];
     private static readonly double[] SummerSongs = [198.4, 223.1, 176.9, 245.0, 210.6, 189.3, 232.8, 201.2, 264.5, 187.7];
 
+    /// <summary>The sample's settings: a made-up music folder, and F:'s read offset found already.</summary>
+    public static Settings MadeUpSettings() => new()
+    {
+        MusicFolder = MusicFolder,
+        Drives = { [Settings.DriveKey("Strongthium Sample Drive", "0001")] = new DriveSettings { ReadOffset = 6 } },
+    };
+
     public static List<ICdDrive> Drives()
     {
         var titles = new Dictionary<int, string> { [0] = "First Album" };
@@ -31,9 +38,35 @@ internal static class Sample
         return [withDisc, new FakeDrive("G:", "Strongthium Sample Drive", "0002")];
     }
 
+    /// <summary>Discs on their way: one being read in F:, one read and ejected from G: and being written, and the last
+    /// few kept; newest first, as the line lists them.</summary>
+    public static List<DiscJob> Jobs(IReadOnlyList<ICdDrive> drives, Library library)
+    {
+        var (f, g) = (drives[0], drives[1]);
+        var kept = library.All;
+        DiscJob Done(ICdDrive drive, string title, int disc = 1)
+        {
+            var record = kept.First(r => r.Title == title && r.DiscNumber == disc);
+            return DiscJob.Shown(drive, record.When.AddMinutes(-5), Stage.Done, record.Title, record.Artist, record.Result, 1, record: record);
+        }
+        return
+        [
+            DiscJob.Shown(f, Now.AddMinutes(-3), Stage.Reading, "First Album", "Ada Band", "Reading", 0.62, 14.6, DiscReading.Read(f)),
+            DiscJob.Shown(g, Now.AddMinutes(-8), Stage.Writing, "Northern Lights", "Bea Singer", "Writing the files"),
+            Done(f, "Unknown album 4f7a2c1e"),
+            Done(g, "Summer Songs"),
+            Done(f, "Old Favourites"),
+            Done(g, "Live at the Hall", 2),
+            Done(f, "Live at the Hall", 1),
+        ];
+    }
+
+    /// <summary>The sample's "now": its discs are kept in the hour before it.</summary>
+    private static readonly DateTimeOffset Now = new(2026, 12, 21, 14, 5, 0, TimeSpan.Zero);
+
     public static Library Library()
     {
-        var when = new DateTimeOffset(2026, 12, 21, 14, 5, 0, TimeSpan.Zero);
+        var when = Now;
         DiscRecord Record(string title, string artist, double[] lengths, DiscStanding standing, string result, int minutesAgo, int disc = 1, int discs = 1, string? mbid = null)
         {
             var layout = FakeDisc.Seeded((uint)(title.Length + minutesAgo), lengths).Layout;

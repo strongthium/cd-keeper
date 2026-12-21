@@ -230,6 +230,21 @@ public sealed class KeeperTests : IDisposable
     }
 
     [Fact]
+    public async Task A_kept_disc_whose_folder_was_deleted_is_read_and_kept_again()
+    {
+        var disc = Disc(18, "Lost Album");
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        Directory.Delete(Assert.Single(library.All).Folder, recursive: true);
+        var readBefore = first.SectorsRead;
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        Assert.True(first.SectorsRead > readBefore);
+        var record = Assert.Single(library.All);
+        Assert.All(record.Files, f => Assert.True(File.Exists(f), f));
+    }
+
+    [Fact]
     public async Task A_drive_switched_off_is_left_alone()
     {
         store.Update(s => s.Use(second, false));
@@ -252,6 +267,43 @@ public sealed class KeeperTests : IDisposable
         Assert.Equal(DiscStanding.ReadAgain, record.Standing);
         Assert.Contains("1 tracks don't match CTDB", record.Result);
         Assert.Equal(2, record.Files.Count);
+    }
+
+    [Fact]
+    public async Task A_disc_read_again_takes_the_place_of_its_earlier_read()
+    {
+        var disc = Disc(19, "Mended Album");
+        first.AlwaysWrong.Add(600);
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        var bad = Assert.Single(library.All);
+        Assert.Equal(DiscStanding.ReadAgain, bad.Standing);
+
+        // Cleaned: it reads right now.
+        first.AlwaysWrong.Clear();
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        var good = Assert.Single(library.All);
+        Assert.Equal(DiscStanding.Kept, good.Standing);
+        Assert.Equal(bad.Folder, good.Folder);
+        Assert.Equal(bad.Files, good.Files);
+        Assert.False(Directory.Exists(bad.Folder + " (copy 2)"));
+        Assert.Single(Directory.GetFiles(good.Folder, "*.cue"));
+        Assert.Single(Directory.GetFiles(good.Folder, "*.log"));
+    }
+
+    [Fact]
+    public async Task A_disc_waiting_for_tags_put_in_again_is_only_ejected()
+    {
+        var disc = Disc(20, "Quiet Album", known: false);
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        Assert.Equal(DiscStanding.NeedsTags, Assert.Single(library.All).Standing);
+        var readBefore = first.SectorsRead;
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        Assert.Equal(readBefore, first.SectorsRead);
+        Assert.Equal(Stage.AlreadyKept, keeper.Jobs[0].Stage);
     }
 
     [Fact]
