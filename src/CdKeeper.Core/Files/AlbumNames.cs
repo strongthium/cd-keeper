@@ -69,17 +69,20 @@ public static class AlbumNames
         "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
     };
 
-    /// <summary>A name Windows takes: its forbidden characters replaced (a colon with a dash, the rest with an
+    /// <summary>A name Windows takes: its forbidden characters replaced (": " with " - ", a colon with a dash, a double
+    /// quote with a single one, the rest with an
     /// underscore), no dots or spaces at its end, not a device's name, and not too long.</summary>
     public static string Safe(string name)
     {
+        name = name.Replace(": ", " - ");
         var text = new StringBuilder(name.Length);
         foreach (var c in name)
         {
             text.Append(c switch
             {
                 ':' => '-',
-                '<' or '>' or '"' or '|' or '?' or '*' or '/' or '\\' => '_',
+                '"' => '\'',
+                '<' or '>' or '|' or '?' or '*' or '/' or '\\' => '_',
                 < ' ' => ' ',
                 _ => c,
             });

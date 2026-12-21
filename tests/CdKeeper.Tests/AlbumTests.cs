@@ -106,15 +106,15 @@ public sealed class AlbumTests : IDisposable
     {
         var settings = new Settings { MusicFolder = @"D:\Music" };
         var album = Album();
-        Assert.Equal(@"D:\Music\Various Artists\Best Of- The Years (1997)", AlbumNames.Folder(settings, album));
-        Assert.Equal("2-02 Song Two- Reprise", AlbumNames.FileName(settings, album, album.Tracks[1]));
+        Assert.Equal(@"D:\Music\Various Artists\Best Of - The Years (1997)", AlbumNames.Folder(settings, album));
+        Assert.Equal("2-02 Song Two - Reprise", AlbumNames.FileName(settings, album, album.Tracks[1]));
         var single = album with { DiscTotal = 1, Date = null, Artists = [new Credit("AC/DC")] };
-        Assert.Equal(@"D:\Music\AC-DC\Best Of- The Years", AlbumNames.Folder(settings, single));
+        Assert.Equal(@"D:\Music\AC-DC\Best Of - The Years", AlbumNames.Folder(settings, single));
         Assert.Equal("01 Song One", AlbumNames.FileName(settings, single, album.Tracks[0]));
         Assert.Equal("_CON", AlbumNames.Safe("CON"));
         Assert.Equal("Why_", AlbumNames.Safe("Why?..."));
         Assert.Equal(120, AlbumNames.Safe(new string('a', 300)).Length);
-        Assert.Equal("Best Of- The Years (disc 2)", AlbumNames.DiscName(album));
+        Assert.Equal("Best Of - The Years (disc 2)", AlbumNames.DiscName(album));
     }
 
     [Fact]
@@ -207,7 +207,7 @@ public sealed class AlbumTests : IDisposable
         var written = AlbumWriter.Write(new RipAudio(rip), drive, rip, album, cover, settings, null, TestContext.Current.CancellationToken);
 
         Assert.False(written.SetAside);
-        Assert.Equal(["2-01 Song One.flac", "2-02 Song Two- Reprise.flac"], written.Files.Select(Path.GetFileName));
+        Assert.Equal(["2-01 Song One.flac", "2-02 Song Two - Reprise.flac"], written.Files.Select(Path.GetFileName));
         var truth = new TruthAudio(plain);
         foreach (var (file, track) in written.Files.Zip(plain.Layout.Tracks))
         {
@@ -258,5 +258,66 @@ public sealed class CheckLaterTests : IDisposable
         var fromRead = CtdbCheck.Check(new RipAudio(rip), entries);
         Assert.Equal(fromRead.Tracks, fromFiles.Tracks);
         Assert.Equal(fromRead.DiscCrc, fromFiles.DiscCrc);
+    }
+}
+
+/// <summary>Tagging a kept album again, without the disc.</summary>
+public sealed class RetagTests : IDisposable
+{
+    private readonly string folder = WorkFolder.Make("retag");
+
+    public void Dispose() => Directory.Delete(folder, recursive: true);
+
+    [Fact]
+    public void An_album_is_tagged_again_in_place_its_audio_untouched_and_named_anew()
+    {
+        var disc = FakeDisc.OfLengths(4, 3);
+        var drive = new FakeDrive("F:");
+        drive.Insert(disc);
+        var info = DiscReading.Read(drive)!;
+        using var rip = DiscRipper.Read(drive, info, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        var settings = new Settings { MusicFolder = folder };
+        var verification = new Verification(new CtdbLookup(CtdbAnswer.Found, []), new DiscCheck(0, [new TrackCheck(1, 1, 7), new TrackCheck(2, 2, 7)], 3, 7), null, []);
+        var unknown = AlbumWriter.Write(new RipAudio(rip), drive, rip, ReleaseTags.Unknown(info), null, settings, verification, TestContext.Current.CancellationToken);
+        var audioBefore = unknown.Files.Select(f => FlacDecoder.Open(f).DecodeAll()).ToList();
+        var sizesBefore = unknown.Files.Select(f => new FileInfo(f).Length).ToList();
+
+        var album = ReleaseTags.FromDiscAnswer(JsonDocument.Parse(AlbumTests.Answer).RootElement, info.DiscId).Single().Album with { DiscTotal = 1 };
+        var written = Retagger.Retag(unknown.Files, info, album, null, settings, rip.Codes.Indexes);
+
+        Assert.Equal(Path.Combine(folder, "Various Artists", "Best Of - The Years (1997)"), written.Folder);
+        Assert.Equal(["01 Song One.flac", "02 Song Two - Reprise.flac"], written.Files.Select(Path.GetFileName));
+        Assert.False(Directory.Exists(Path.Combine(folder, "Unknown artist")));
+        for (var i = 0; i < written.Files.Count; i++)
+        {
+            var decoder = FlacDecoder.Open(written.Files[i]);
+            Assert.Equal(audioBefore[i], decoder.DecodeAll());
+            Assert.Equal(sizesBefore[i], new FileInfo(written.Files[i]).Length);   // in the room there was: written in place
+            var tags = MetadataBlock.ReadVorbisComment(decoder.Metadata.Single(b => b.Type == MetadataBlock.VorbisCommentType).Data, out _);
+            Assert.Contains(("ALBUM", "Best Of: The Years"), tags);
+            Assert.Contains(("CTDBTRACKCONFIDENCE", "7"), tags);
+        }
+        Assert.Contains("FILE \"01 Song One.flac\" WAVE", File.ReadAllText(written.CueSheet!));
+        Assert.True(File.Exists(written.Log));
+        Assert.Single(Directory.GetFiles(written.Folder, "*.cue"));
+    }
+
+    [Fact]
+    public void Tags_bigger_than_the_room_are_written_with_a_new_copy_of_the_file()
+    {
+        var disc = FakeDisc.OfLengths(2);
+        var audio = new byte[disc.Layout.LeadOut * Cd.SectorBytes];
+        for (var s = 0; s < disc.Layout.LeadOut; s++) disc.Sector(s, 0, audio.AsSpan(s * Cd.SectorBytes, Cd.SectorBytes));
+        var path = Path.Combine(folder, "one.flac");
+        using (var file = File.Create(path))
+        using (var encoder = new FlacEncoder(file, [MetadataBlock.Padding(16)]))
+            encoder.Write(audio);
+        var big = MetadataBlock.Picture([0xFF, 0xD8, .. new byte[50_000]]);
+        Retagger.Rewrite(path, [MetadataBlock.VorbisComment("v", [("TITLE", "Song")]), big]);
+        var decoder = FlacDecoder.Open(path);
+        Assert.Equal(audio, decoder.DecodeAll());
+        Assert.Single(decoder.Metadata, b => b.Type == MetadataBlock.PictureType);
+        Assert.Equal(AlbumWriter.Padding, decoder.Metadata.Single(b => b.Type == MetadataBlock.PaddingType).Data.Length);
+        Assert.False(File.Exists(path + ".cd-keeper"));
     }
 }
