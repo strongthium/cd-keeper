@@ -47,13 +47,28 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
         }
     }
 
-    private async Task<JsonDocument> GetAsync(string path, CancellationToken cancel)
+    /// <summary>
+    /// The releases a disc is, from its table of contents (MusicBrainz's form, as <see cref="Drives.DiscIds.MusicBrainzToc"/>
+    /// gives it), best first: by its disc ID, or by its tracks' lengths when MusicBrainz doesn't have the ID. None is an
+    /// answer too. A music-id older than its disc lookups answers 404, which is said as such.
+    /// </summary>
+    public async Task<List<Tagging.DiscMatch>> DiscAsync(int[] toc, string discId, CancellationToken cancel = default)
+    {
+        var body = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, object> { ["toc"] = toc, ["limit"] = 25 }, DiscJson.Default.DictionaryStringObject);
+        using var json = await SendAsync(HttpMethod.Post, "v1/disc", body, cancel, olderIf404: true);
+        return Tagging.ReleaseTags.FromDiscAnswer(json.RootElement, discId);
+    }
+
+    private Task<JsonDocument> GetAsync(string path, CancellationToken cancel) => SendAsync(HttpMethod.Get, path, null, cancel);
+
+    private async Task<JsonDocument> SendAsync(HttpMethod method, string path, string? body, CancellationToken cancel, bool olderIf404 = false)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
         timeout.CancelAfter(AskTimeout);
         // An address with a path of its own (behind a web server, say) keeps it: v1/... goes after it.
         var root = Address.AbsoluteUri.EndsWith('/') ? Address : new Uri(Address.AbsoluteUri + "/");
-        using var request = new HttpRequestMessage(HttpMethod.Get, new Uri(root, path));
+        using var request = new HttpRequestMessage(method, new Uri(root, path));
+        if (body is not null) request.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
         if (!string.IsNullOrEmpty(key)) request.Headers.Add("X-Api-Key", key);
         HttpResponseMessage response;
         try
@@ -72,6 +87,8 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
         {
             if (response.StatusCode == HttpStatusCode.Unauthorized)
                 throw new MusicIdException(string.IsNullOrEmpty(key) ? "The server needs an API key: put its key in the settings." : "The server didn't take the API key: check it in the settings.");
+            if (response.StatusCode == HttpStatusCode.NotFound && olderIf404)
+                throw new MusicIdException($"{Address} doesn't look up discs: it's a music-id older than its disc lookups, or not music-id. Update it.");
             if (response.StatusCode == HttpStatusCode.NotFound)
                 throw new MusicIdException($"{Address} answered {path} with 404: is it a music-id server?");
             if (!response.IsSuccessStatusCode && response.StatusCode != HttpStatusCode.ServiceUnavailable)
@@ -87,3 +104,8 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
         }
     }
 }
+
+[System.Text.Json.Serialization.JsonSerializable(typeof(Dictionary<string, object>))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(int[]))]
+[System.Text.Json.Serialization.JsonSerializable(typeof(int))]
+internal sealed partial class DiscJson : System.Text.Json.Serialization.JsonSerializerContext;
