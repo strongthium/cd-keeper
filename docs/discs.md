@@ -25,6 +25,7 @@ backs up its own disc, at the same time as the others.
 | The letter and name | the drive's letter and its model, as the drive gives it. A virtual drive (Alcohol's or Daemon Tools', say) says *(virtual)* |
 | **Use this drive** | switched off, CD Keeper leaves the drive alone: it isn't watched, read or ejected, and says *Not used*. Switched on, a disc in it is backed up. Real drives start switched on, virtual ones off (see [Settings](settings.md)). The same switch is on the Settings page, and each drive keeps its own, by its model and serial number |
 | What's in it | the disc and how it's going: see below |
+| *This drive's read offset isn't known yet* | it's learned from three discs that CTDB has, and how many have agreed so far is said: see [The drive's read offset](how-a-disc-is-kept.md#the-drives-read-offset). Gone once it's known |
 | The bar | how much of the disc has been read, while it's read |
 | **Back up this disc** | starts backing up the disc in the drive, when CD Keeper isn't at it already: with **Back up each disc as soon as it's in a drive** switched off in [Settings](settings.md), say, or after the line has finished with it |
 

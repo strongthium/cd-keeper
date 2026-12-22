@@ -23,7 +23,8 @@ public static class RipLog
         text.AppendLine(album.Identified ? $"Tagged from music-id: MusicBrainz release {album.ReleaseMbid}" : "Not known to music-id: tagged from the disc itself, to be tagged later");
         text.AppendLine();
         text.Append(c, $"Drive               {drive.Letter} {drive.Name}").AppendLine(drive.Serial is { } serial ? $" (serial {serial})" : "");
-        text.Append(c, $"Read offset         {rip.ReadOffset:+0;-0;0} samples").AppendLine(verification?.FoundOffset is not null ? ", found from CTDB on this disc" : "");
+        text.Append(c, $"Read offset         {rip.ReadOffset:+0;-0;0} samples").Append(verification?.FoundOffset is not null ? ", found from CTDB on this disc" : "");
+        text.AppendLine(rip.DriveOffset is not { } own ? "" : own.Samples == rip.ReadOffset ? $", {own.From}" : $"; the drive's own: {(own.Samples is { } s ? s.ToString("+0;-0;0", c) + ", " : "")}{own.From}");
         text.AppendLine(c, $"C2 error bits       {(drive.SupportsC2 ? "used" : "not given by the drive")}");
         text.AppendLine(c, $"Read                {(rip.ReadTwice ? "twice, compared (secure)" : "once, at full speed")}, {rip.Speed:0.0}x, in {rip.Elapsed.TotalSeconds:0} s");
         text.AppendLine(c, $"Sectors read again  {rip.Rereads}");

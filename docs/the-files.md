@@ -99,7 +99,7 @@ One a disc, beside its cue sheet, saying how it was read:
 | | |
 |---|---|
 | The album | its artist and title, and the MusicBrainz release it was tagged from, or that music-id didn't know it |
-| The drive | its letter, name and serial number, its read offset (and whether it was found from CTDB on this disc), and whether it gave C2 error bits |
+| The drive | its letter, name and serial number, its read offset and where it comes from (learned from three discs, typed, or found from CTDB on this disc), and whether it gave C2 error bits |
 | The read | once at full speed or twice and compared, how fast and how long, and how many sectors were read again |
 | The disc | its MusicBrainz and freedb IDs, its table of contents, and its catalog number |
 | CTDB | not asked, didn't have it, couldn't be asked (and why), or each track's checksum and how many copies agree |

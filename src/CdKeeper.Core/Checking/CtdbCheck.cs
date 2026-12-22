@@ -98,17 +98,18 @@ public static class CtdbCheck
 
     /// <summary>
     /// Finds how far the read's offset is from CTDB's: slides the longest track's range over every shift CTDB allows and
-    /// keeps those where its CRC is one CTDB has, then checks the whole disc at each, best first. Null when no shift gives
-    /// a track CTDB has: the disc is another pressing, or read badly there. The audio is read twice, as a stream.
+    /// keeps those where its CRC is one CTDB has, then checks the whole disc at each. Best first; more than one when CTDB
+    /// has pressings a few samples apart. Empty when no shift gives a track CTDB has: the disc is another pressing, or
+    /// read badly there. The audio is read twice, as a stream.
     /// </summary>
-    public static DiscCheck? FindShift(IDiscAudio audio, IReadOnlyList<CtdbEntry> entries, int range = ShiftRange)
+    public static IReadOnlyList<DiscCheck> FindShifts(IDiscAudio audio, IReadOnlyList<CtdbEntry> entries, int range = ShiftRange)
     {
-        if (entries.Count == 0) return null;
+        if (entries.Count == 0) return [];
         var windows = Windows(audio.Layout);
         var index = Enumerable.Range(0, windows.Count).MaxBy(i => windows[i].End - windows[i].First);
         var (_, first, end) = windows[index];
         var length = end - first;
-        if (length <= 0) return null;
+        if (length <= 0) return [];
         var wanted = entries.Select(e => e.TrackCrcs[index]).ToHashSet();
 
         // The window starts at -range; its front and end move along as two streams.
@@ -122,8 +123,8 @@ public static class CtdbCheck
             if (shift == range) break;
             sliding.Slide(leaving.Next(), coming.Next());
         }
-        return found.Select(shift => Check(audio, entries, shift))
-            .OrderByDescending(c => c.Tracks.Sum(t => t.Confidence)).ThenBy(c => Math.Abs(c.Shift)).FirstOrDefault();
+        return [.. found.Select(shift => Check(audio, entries, shift))
+            .OrderByDescending(c => c.Tracks.Sum(t => t.Confidence)).ThenBy(c => Math.Abs(c.Shift))];
     }
 
     /// <summary>The sliding CRC at its first place, its register worked out as the window streams past.</summary>

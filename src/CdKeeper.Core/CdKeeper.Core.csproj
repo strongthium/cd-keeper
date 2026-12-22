@@ -14,4 +14,18 @@
   <ItemGroup>
     <InternalsVisibleTo Include="CdKeeper.Tests" />
   </ItemGroup>
+
+  <!-- The list of drives' read offsets inside the program: the empty one here, or in a private build (build.ps1 -Private,
+       which gives PrivateDriveOffsets) a file kept out of git. The constant also has the compiler run again when a build
+       of the other kind was made last. -->
+  <ItemGroup Condition="'$(PrivateDriveOffsets)' == ''">
+    <EmbeddedResource Include="Drives\drive-offsets.tsv" LogicalName="drive-offsets.tsv" />
+  </ItemGroup>
+  <PropertyGroup Condition="'$(PrivateDriveOffsets)' != ''">
+    <DefineConstants>$(DefineConstants);PRIVATE_BUILD</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(PrivateDriveOffsets)' != ''">
+    <EmbeddedResource Include="$(PrivateDriveOffsets)" LogicalName="drive-offsets.tsv" />
+    <AssemblyMetadata Include="PrivateDriveOffsets" Value="$(PrivateDriveOffsets)" />
+  </ItemGroup>
 </Project>

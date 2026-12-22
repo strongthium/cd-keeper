@@ -1,15 +1,20 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Strongthium.CdKeeper.Drives;
 
 namespace Strongthium.CdKeeper;
 
-/// <summary>A drive's own settings, by its model and serial number: whether it's used, and its read offset in samples
-/// (null until it's found or typed in).</summary>
+/// <summary>A drive's own settings, by its model and serial number: whether it's used, and its read offset in samples when
+/// it was typed in or learned (null: AccurateRip's list has it, or it's still being learned). <see cref="DriveOffsets"/>
+/// makes sense of them.</summary>
 public sealed class DriveSettings
 {
     public bool Use { get; set; } = true;
     public int? ReadOffset { get; set; }
+    public OffsetSource? OffsetSource { get; set; }
+    /// <summary>The discs read so far towards learning the offset.</summary>
+    public List<KeyDisc> KeyDiscs { get; set; } = [];
 }
 
 /// <summary>
@@ -119,6 +124,7 @@ public sealed class Settings
         {
             var settings = JsonSerializer.Deserialize(File.ReadAllText(path), Json.Settings) ?? new Settings();
             settings.Drives ??= [];
+            foreach (var drive in settings.Drives.Values) drive.KeyDiscs ??= [];
             settings.PreferredCountries ??= [];
             return settings;
         }

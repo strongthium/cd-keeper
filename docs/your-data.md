@@ -22,7 +22,7 @@ disc: your own music-id, CTDB and the Cover Art Archive.
 
 | | |
 |---|---|
-| `%AppData%\cd-keeper\settings.json` | the [Settings](settings.md), each drive's switch and read offset among them. The music-id key is kept protected with Windows' own data protection, for your Windows account on this PC only |
+| `%AppData%\cd-keeper\settings.json` | the [Settings](settings.md), each drive's switch and read offset among them, and, while that's being learned, the disc IDs of the discs it's learned from. The music-id key is kept protected with Windows' own data protection, for your Windows account on this PC only |
 | `%LocalAppData%\cd-keeper\library.json` | every disc kept: its disc ID, its tracks, its catalog number and ISRCs, how it was read and checked, its title and artist, the MusicBrainz release it was tagged as, and its files. It's what [Kept](kept.md) and [Needs tags](needs-tags.md) list, how a disc put in again is known, and what tagging later works from |
 | `%LocalAppData%\cd-keeper\cache\ctdb` | CTDB's answer for each disc, so it's asked once. A disc CTDB didn't have is asked about again after a day |
 | `%LocalAppData%\cd-keeper\cache\covers` | each cover fetched, so tagging a disc again downloads nothing |

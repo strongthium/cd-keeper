@@ -44,14 +44,14 @@ to read it, not to give what it read before) until two reads agree, up to 16 tim
 
 The audio goes to a work file in the music folder's `.cd-keeper` folder as it's read, not to memory alone, and is
 corrected for the drive's **read offset**: every drive reads a little early or late, by a number of samples that's
-the same for every disc. The offset is in [Settings](settings.md), found as below.
+the same for every disc. Where it comes from is in [The drive's read offset](#the-drives-read-offset).
 
 ## 4. Checking it
 
 With **Check against the CUETools database** on:
 
-- **CTDB has the disc**: each track's checksum is worked out and compared with CTDB's. A drive whose offset isn't known
-  yet has it found here, from how far the read is from CTDB's copies; it's kept for every disc after. A track that
+- **CTDB has the disc**: each track's checksum is worked out and compared with CTDB's. When none matches at the drive's
+  read offset, or it isn't known yet, the offset at which they do is looked for, and the disc is kept as it matches CTDB. A track that
   doesn't match is read again and compared, and checked again. *Every track matches CTDB (24)*: the number is how many
   copies agree, of the track with the fewest.
 - **CTDB doesn't have it, or couldn't be asked**: the whole disc is read a second time and compared, sector for sector
@@ -59,6 +59,21 @@ With **Check against the CUETools database** on:
   same.*
 
 With it off, every disc is read twice.
+
+### The drive's read offset
+
+A drive learns its own from **three discs that CTDB has**. All three have to match CTDB at the same offset: a disc may be
+a pressing whose audio starts a few samples from the one CTDB has, so one alone could be wrong. The [Discs](discs.md)
+page and [Settings](settings.md) say how many agree so far.
+
+The three are best popular albums, on discs that were pressed in a factory: a burned disc carries the offset of the drive
+that burned it. They needn't be put in for this alone: they're backed up as any other, and each is kept as it matches
+CTDB. A disc CTDB doesn't have, put in before the three have agreed, is read with the best guess so far, and its line says
+*Its drive's read offset isn't known yet*: its tracks may start a
+few hundredths of a second early or late, and as much may be missing at the disc's very start or end.
+
+CD Keeper can also hold a list of drive models' offsets, to use from the first disc. It's empty for now, so every drive
+learns.
 
 Reading again stops after the time in Settings (10 minutes to begin with): the disc is kept with what it had, and listed
 to be read again. A sector that never read the same twice is kept as the read given most often.

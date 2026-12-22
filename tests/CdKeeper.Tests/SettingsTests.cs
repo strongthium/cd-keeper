@@ -34,7 +34,8 @@ public sealed class SettingsTests : IDisposable
             PreferredCountries = ["CA", "GB"],
             MusicIdKey = "test-key-0123456789",
         };
-        settings.Drives[Settings.DriveKey("Strongthium Test Drive", "0001")] = new DriveSettings { ReadOffset = 6 };
+        settings.Drives[Settings.DriveKey("Strongthium Test Drive", "0001")] = new DriveSettings { ReadOffset = 6, OffsetSource = Drives.OffsetSource.Learned };
+        settings.Drives["Another|"] = new DriveSettings { KeyDiscs = [new Drives.KeyDisc { DiscId = "disc", Offsets = [6, 18] }] };
         settings.Save(path);
 
         var text = File.ReadAllText(path);
@@ -50,6 +51,8 @@ public sealed class SettingsTests : IDisposable
         Assert.Equal(["CA", "GB"], back.PreferredCountries);
         Assert.Equal("test-key-0123456789", back.MusicIdKey);
         Assert.Equal(6, back.Drives["Strongthium Test Drive|0001"].ReadOffset);
+        Assert.Equal(Drives.OffsetSource.Learned, back.Drives["Strongthium Test Drive|0001"].OffsetSource);
+        Assert.Equal([6, 18], Assert.Single(back.Drives["Another|"].KeyDiscs).Offsets);
 
         back.MusicIdKey = "";
         Assert.Null(back.MusicIdKeyProtected);

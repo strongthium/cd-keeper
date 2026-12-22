@@ -262,10 +262,10 @@ public sealed class Keeper : IDisposable
                 }
             }, TaskScheduler.Default);
 
-            var offset = store.ReadOffset(drive);
+            var offset = store.Offset(drive);
             var options = new ReadOptions
             {
-                ReadOffset = offset ?? 0,
+                ReadOffset = offset.Use,
                 RereadLimit = settings.RereadLimit,
                 RereadTime = TimeSpan.FromMinutes(settings.DiscTimeLimitMinutes),
             };
@@ -285,9 +285,10 @@ public sealed class Keeper : IDisposable
                 if (settings.CheckCtdb)
                 {
                     Say(job, Stage.Checking, "Checking against CTDB", null);
-                    verification = await DiscVerifier.VerifyAsync(drive, rip, ctdb, options, progress, cancel);
-                    if (verification.FoundOffset is { } found) store.SetReadOffset(drive, found);
+                    verification = await DiscVerifier.VerifyAsync(drive, rip, ctdb, options, progress, cancel, learn: !offset.Known);
+                    store.LearnOffset(drive, disc.DiscId, verification.Offsets);
                 }
+                rip.DriveOffset = store.Offset(drive);
                 if (verification is null || verification.NeedsSecureRead)
                 {
                     // Nothing to check it against: every sector is read a second time and compared instead.
@@ -479,6 +480,8 @@ public sealed class Keeper : IDisposable
                 : verification?.Check is { } some
                     ? $"{some.Tracks.Count(t => !t.Accurate)} tracks don't match CTDB: read it again."
                     : rip.ReadTwice ? "Read twice, the same." : "Read once.";
+        // Nothing to line it up with: every sample is there, but the tracks may start a few hundredths of a second out.
+        if (verification?.Check is null && rip.DriveOffset is { Known: false }) how += " Its drive's read offset isn't known yet.";
         var tags = album.Identified ? "" : asked.Length > 0 ? $" Not tagged: {asked}" : " music-id doesn't know it yet: tagged from the disc.";
         return how + tags;
     }

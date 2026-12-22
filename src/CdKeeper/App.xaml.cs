@@ -64,7 +64,7 @@ public sealed partial class App : Application
         {
             var settings = Settings.Load(Program.SettingsPath, out var problem);
             SettingsProblem = problem;
-            Store = new SettingsStore(settings, Program.SettingsPath);
+            Store = new SettingsStore(settings, Program.SettingsPath, OffsetList.BuiltIn);
             Library = new Library(Path.Combine(Program.DataFolder, "library.json"));
             Keeper = new Keeper(Store, Library, Http, Path.Combine(Program.DataFolder, "cache"), WindowsDrive.FindAll(includeVirtual: true));
             Drives = Keeper.Drives;

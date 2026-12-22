@@ -87,8 +87,8 @@ their read offsets, checking, covers, and the tray.
 | **Written** | one FLAC file a track, encoded on every processor but one. Each file is decoded again and compared with the disc's audio before it's kept. Then the cover, a cue sheet and a log beside them |
 | **Tagged** | from music-id: of the releases the disc may be, the one whose barcode, ISRCs or CD-Text are the disc's; then one from your preferred countries; then music-id's own order (official, not a compilation, earliest first). With the cover from the Cover Art Archive, at the size you choose |
 
-Each drive's read offset (how far its reads are from where they should be) is found from CTDB with the first disc CTDB
-has, and kept for the next. On a USB DVD writer, a 54-minute disc was read in 3 minutes 44 seconds, 14.5 times its
+Each drive's read offset (how far its reads are from where they should be) is learned from three discs
+that CTDB has, once they agree, and kept for the drive. On a USB DVD writer, a 54-minute disc was read in 3 minutes 44 seconds, 14.5 times its
 playing speed on average (8 times at the disc's start, 20 at its edge), and all its tracks matched CTDB.
 
 ## The files
@@ -167,6 +167,7 @@ You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download) or
 ```
 .\build.ps1                 # tests, then the program into public\  (or double-click build.cmd)
 .\build.ps1 -Bump revision  # the same as a new version: 1.0.0.0 -> 1.0.0.1
+.\build.ps1 -Private        # a program for this PC alone, into private\, with a list of drives' read offsets of its own
 ```
 
 `build.ps1` runs the tests (`-SkipTests` skips them), publishes the program, and replaces what's in
@@ -175,6 +176,11 @@ You need Windows and the [.NET 10 SDK](https://dotnet.microsoft.com/download) or
 The version is in [`VERSION`](VERSION), `major.minor.patch.revision`, and every build reads it. `-Bump major|minor|patch|revision` or
 `-Version 2.0.0.0` builds a new one, and `VERSION` is changed once that build has succeeded, so the version in the
 repository is always the one in `public/`.
+
+The program can hold a list of drive models' read offsets, so that a drive on it needn't learn its own. The one here,
+[`drive-offsets.tsv`](src/CdKeeper.Core/Drives/drive-offsets.tsv), is empty for now. `-Private` builds with
+`private\drive-offsets.tsv` instead, a file of yours in the same layout that git ignores, and that program saves the
+offsets your drives learn into it, for your next private build to have inside.
 
 For working on it:
 

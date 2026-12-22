@@ -49,8 +49,10 @@ public static class ReleasePicker
 }
 
 /// <summary>The settings, and saving them, for every line at once and the window: one change at a time.</summary>
-public sealed class SettingsStore(Settings settings, string? path)
+public sealed class SettingsStore(Settings settings, string? path, OffsetList? offsets = null)
 {
+    // None for the sample, which shows no PC's drives.
+    private readonly OffsetList offsets = offsets ?? new OffsetList("");
     private readonly Lock gate = new();
 
     public Settings Settings { get; } = settings;
@@ -71,16 +73,42 @@ public sealed class SettingsStore(Settings settings, string? path)
 
     public void Save() => Update(_ => { });
 
-    /// <summary>A drive's read offset, if it's been found or typed in.</summary>
-    public int? ReadOffset(ICdDrive drive)
+    /// <summary>A drive's read offset, and where it comes from.</summary>
+    public DriveOffset Offset(ICdDrive drive)
     {
-        lock (gate) return Settings.Drives.GetValueOrDefault(CdKeeper.Settings.DriveKey(drive.Name, drive.Serial))?.ReadOffset;
+        lock (gate) return DriveOffsets.Of(offsets, drive.Name, drive.Serial, Settings.Drives.GetValueOrDefault(CdKeeper.Settings.DriveKey(drive.Name, drive.Serial)));
     }
 
-    public void SetReadOffset(ICdDrive drive, int offset) => Update(s =>
+    /// <summary>Sets a drive's read offset as typed; null forgets what was typed or learned, so it's the list's again, or
+    /// learned again.</summary>
+    public void SetReadOffset(ICdDrive drive, int? offset) => Update(s =>
+    {
+        if (offset is null && Offset(drive).Source == OffsetSource.Learned) offsets.Forget(drive.Name, drive.Serial);
+        var own = Own(s, drive);
+        own.ReadOffset = offset;
+        own.OffsetSource = offset is null ? null : OffsetSource.Typed;
+        own.KeyDiscs = [];
+    });
+
+    /// <summary>Takes in a disc CTDB has, which matched it at these read offsets (<see cref="DriveOffsets.Learn"/>).</summary>
+    public void LearnOffset(ICdDrive drive, string discId, IReadOnlyCollection<int> offsets)
+    {
+        var learned = false;
+        lock (gate)
+        {
+            // Nearly every disc teaches nothing new: then nothing is saved.
+            var own = Settings.Drives.GetValueOrDefault(CdKeeper.Settings.DriveKey(drive.Name, drive.Serial)) ?? new DriveSettings { Use = Settings.Uses(drive) };
+            learned = DriveOffsets.Learn(this.offsets, drive.Name, drive.Serial, own, discId, offsets);
+            if (learned && own is { OffsetSource: OffsetSource.Learned, ReadOffset: { } samples }) this.offsets.Save(drive.Name, drive.Serial, samples);
+            if (learned) Settings.Drives[CdKeeper.Settings.DriveKey(drive.Name, drive.Serial)] = own;
+        }
+        if (learned) Save();
+    }
+
+    private static DriveSettings Own(Settings settings, ICdDrive drive)
     {
         var key = CdKeeper.Settings.DriveKey(drive.Name, drive.Serial);
-        if (!s.Drives.TryGetValue(key, out var own)) s.Drives[key] = own = new DriveSettings();
-        own.ReadOffset = offset;
-    });
+        if (!settings.Drives.TryGetValue(key, out var own)) settings.Drives[key] = own = new DriveSettings { Use = settings.Uses(drive) };
+        return own;
+    }
 }

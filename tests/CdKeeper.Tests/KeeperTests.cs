@@ -25,7 +25,7 @@ public sealed class KeeperTests : IDisposable
     {
         CtdbClient.Reset();
         CtdbClient.Apart = TimeSpan.Zero;
-        store = new SettingsStore(new Settings { MusicFolder = Path.Combine(folder, "Music"), DiscTimeLimitMinutes = 1 }, null);
+        store = new SettingsStore(new Settings { MusicFolder = Path.Combine(folder, "Music"), DiscTimeLimitMinutes = 1 }, null, new OffsetList(DriveOffsetTests.List));
         library = new Library(Path.Combine(folder, "library.json"));
         var http = new HttpClient(new FakeWeb(Answer));
         keeper = new Keeper(store, library, http, Path.Combine(folder, "cache"), [first, second]);
@@ -123,10 +123,45 @@ public sealed class KeeperTests : IDisposable
         Assert.Equal(Path.Combine(store.Settings.MusicFolder, "Ada Band", "First Album (1997)"), record.Folder);
         Assert.Equal(["01 First Album One.flac", "02 First Album Two.flac"], record.Files.Select(Path.GetFileName));
         Assert.True(File.Exists(Path.Combine(record.Folder, "cover.jpg")));
-        // The drive's offset, found from CTDB, is kept for its next disc.
-        Assert.Equal(30, store.ReadOffset(drive));
+        // The offset it matched CTDB at is what the next disc is read with, though one disc doesn't settle it.
+        Assert.Equal(new DriveOffset(OffsetSource.NotKnown, null, 30, 1), store.Offset(drive));
+        Assert.Contains("+30 samples, found from CTDB on this disc; the drive's own: not known yet (1 of 3 discs agree)", File.ReadAllText(Directory.GetFiles(record.Folder, "*.log").Single()));
         // The work file is gone.
         Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, ".cd-keeper")));
+    }
+
+    [Fact]
+    public async Task Three_discs_settle_the_offset_of_a_drive_whose_model_has_none_of_its_own()
+    {
+        var drive = new FakeDrive("H:", "Strongthium Varied Drive", "0009") { ReadOffset = 700 };
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(Answer)), Path.Combine(folder, "cache"), [drive]);
+        Assert.Equal(OffsetSource.Purged, store.Offset(drive).Source);
+        own.Start();
+        // One CTDB doesn't have says nothing, and its record says its offset isn't known.
+        drive.Insert(Disc(30, "Rare Album", inCtdb: false));
+        await own.IdleAsync();
+        Assert.Contains("read offset isn't known yet", Assert.Single(library.All).Result);
+        for (uint i = 1; i <= 3; i++)
+        {
+            Assert.Equal(new DriveOffset(OffsetSource.Purged, null, i == 1 ? 0 : 700, (int)i - 1), store.Offset(drive));
+            drive.Insert(Disc(30 + i, $"Key Disc {i}"));
+            await own.IdleAsync();
+        }
+        Assert.Equal(new DriveOffset(OffsetSource.Learned, 700, 700, 0), store.Offset(drive));
+        Assert.Equal(3, library.All.Count(r => r.Accurate && r.Result.StartsWith("Every track matches CTDB")));
+    }
+
+    [Fact]
+    public async Task A_drive_on_the_list_is_read_with_its_offset_from_the_first_disc()
+    {
+        var drive = new FakeDrive("H:", "Strongthium Listed Drive", "0010") { ReadOffset = 6 };
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(Answer)), Path.Combine(folder, "cache"), [drive]);
+        own.Start();
+        drive.Insert(Disc(40, "Listed Album"));
+        await own.IdleAsync();
+        Assert.Contains("+6 samples, from the list of drives", File.ReadAllText(Directory.GetFiles(Assert.Single(library.All).Folder, "*.log").Single()));
+        // Nothing learned, so nothing kept for the drive.
+        Assert.Empty(store.Settings.Drives);
     }
 
     [Fact]

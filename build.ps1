@@ -19,15 +19,22 @@
 .PARAMETER SkipTests
     Builds without running the tests first.
 
+.PARAMETER Private
+    Builds a program for this PC alone, into private\ (ignored by git), with the full list of drives' read offsets in
+    private\drive-offsets.tsv inside it; it saves the offsets drives learn into that file. public\ and VERSION aren't
+    touched.
+
 .EXAMPLE
     .\build.ps1
+    .\build.ps1 -Private
     .\build.ps1 -Bump revision
 #>
 [CmdletBinding()]
 param(
     [ValidateSet('major', 'minor', 'patch', 'revision')] [string] $Bump,
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$')] [string] $Version,
-    [switch] $SkipTests
+    [switch] $SkipTests,
+    [switch] $Private
 )
 
 $ErrorActionPreference = 'Stop'
@@ -53,6 +60,12 @@ if (-not ($sdks | Where-Object { $_ -match '^(\d+)\.' -and [int]$Matches[1] -ge 
     throw 'The .NET 10 SDK (or later) is needed to build: https://dotnet.microsoft.com/download/dotnet/10.0'
 }
 
+$offsets = Join-Path $root 'private\drive-offsets.tsv'
+if ($Private) {
+    if ($Bump -or $Version) { throw 'A private build keeps the version it has: leave out -Bump and -Version.' }
+    if (-not (Test-Path $offsets)) { throw "A private build needs the list of drives' read offsets: $offsets" }
+}
+
 # The version: VERSION, changed first by -Version or -Bump.
 $current = (Get-Content $versionFile -Raw).Trim()
 if ($current -notmatch '^(\d+)\.(\d+)\.(\d+)\.(\d+)$') { throw "VERSION holds '$current', not major.minor.patch.revision." }
@@ -73,7 +86,20 @@ if (-not $SkipTests) {
 
 Step 'win-x64, needs-dotnet'
 if (Test-Path $out) { Remove-Item $out -Recurse -Force }
-Invoke-Dotnet publish $project -c Release -r win-x64 "-p:Version=$next" -o $out --nologo
+$list = @()
+if ($Private) { $list = @("-p:PrivateDriveOffsets=$offsets") }
+Invoke-Dotnet publish $project -c Release -r win-x64 "-p:Version=$next" @list -o $out --nologo
+
+# A program made with a private list says so inside: one must never reach public\, which is published.
+$isPrivate = [Text.Encoding]::GetEncoding(28591).GetString([IO.File]::ReadAllBytes((Join-Path $out $name))).Contains('PrivateDriveOffsets')
+if ($isPrivate -ne [bool]$Private) { throw "The program built $(if ($isPrivate) { 'has' } else { 'hasn''t' }) the private list inside. Delete the obj folders and build again." }
+if ($Private) {
+    $target = Join-Path $root "private\$name"
+    Copy-Item (Join-Path $out $name) $target -Force
+    Remove-Item $out -Recurse -Force
+    Write-Host "`ncd-keeper $next, a private build, is $target" -ForegroundColor Green
+    return
+}
 
 # public\ holds only the latest build. A program in it that is running can't be replaced: that is checked first, so
 # that public\ isn't left half emptied.

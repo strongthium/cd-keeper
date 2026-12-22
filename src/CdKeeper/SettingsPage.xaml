@@ -99,7 +99,7 @@
         <StackPanel>
           <TextBlock Text="Drives" Style="{StaticResource Heading}" />
           <TextBlock Style="{StaticResource Caption}" Margin="0,2,0,12"
-                     Text="Every CD drive found. A drive switched off is left alone. Its read offset (how far its reads are from where they should be, in samples) is found from CTDB with the first disc CTDB has, and kept here: change it only if you know better." />
+                     Text="Every CD drive found. A drive switched off is left alone. Its read offset (how far its reads are from where they should be, in samples) is learned from three CDs that CTDB has, pressed ones rather than burned: change it only if you know better." />
           <TextBlock x:Name="NoDrives" Text="No CD drive was found." Style="{StaticResource Muted}" Visibility="Collapsed" />
           <ItemsControl x:Name="DriveList">
             <ItemsControl.ItemTemplate>
@@ -114,12 +114,12 @@
                     <TextBlock TextTrimming="CharacterEllipsis">
                       <Run Text="{Binding Letter, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="  " /><Run Text="{Binding Name, Mode=OneWay}" />
                     </TextBlock>
-                    <TextBlock Text="{Binding Note}" Style="{StaticResource Caption}" />
+                    <TextBlock Text="{Binding Note}" Style="{StaticResource Caption}" TextWrapping="Wrap" />
                   </StackPanel>
                   <CheckBox Grid.Column="1" Content="Use" IsChecked="{Binding Use, Mode=TwoWay}" VerticalAlignment="Center" Margin="16,0" />
                   <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                     <TextBlock Text="Read offset" VerticalAlignment="Center" Margin="0,0,8,0" />
-                    <TextBox Text="{Binding Offset, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Width="80" ToolTip="Blank: found from CTDB" />
+                    <TextBox Text="{Binding Offset, Mode=TwoWay, UpdateSourceTrigger=LostFocus}" Width="80" ToolTip="Blank: learned from three discs" />
                   </StackPanel>
                 </Grid>
               </DataTemplate>

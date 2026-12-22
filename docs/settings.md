@@ -55,7 +55,7 @@ Every CD drive found, each with:
 | | |
 |---|---|
 | **Use** | the same switch as **Use this drive** on the [Discs](discs.md) page |
-| **Read offset** | how far the drive's reads are from where they should be, in samples (1/44,100 of a second), from -3,000 to 3,000. It's found from CTDB with the first disc CTDB has, and kept here; until then, *Its read offset isn't known yet*. Change it only if you know better: blank has it found again |
+| **Read offset** | how far the drive's reads are from where they should be, in samples (1/44,100 of a second), from -3,000 to 3,000. It's [learned from three discs](how-a-disc-is-kept.md#the-drives-read-offset) that CTDB has, and blank until then: the line under the drive's name says how that's going. Learning needs **Check against the CUETools database** on. Change it only if you know better: one you type is never changed. Blank has it learned again |
 
 Each drive's settings are kept by its model and serial number, so a USB drive keeps them on another port.
 

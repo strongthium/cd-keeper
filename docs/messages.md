@@ -25,7 +25,10 @@ says *Not kept: First Album* on the Discs page, with the reason under it; the Qu
 | *Not written: … didn't decode back to the disc's audio, so it wasn't kept.* | a file, decoded again, wasn't the disc's audio: this shouldn't happen, and points at the PC's memory or disk. Put the disc in again |
 | *A copy was already there: this one is beside it.* | after how it was checked: files of this disc were already in the album's folder (from another program, say), so this copy went in a folder named `… (copy 2)` beside it |
 
-How a kept disc was checked is on the [Kept](kept.md) page. A disc that wasn't checked as good is listed in
+How a kept disc was checked is on the [Kept](kept.md) page. *Its drive's read offset isn't known yet* there means CTDB
+couldn't say where the disc's audio starts, and the drive is still
+[learning its read offset](how-a-disc-is-kept.md#the-drives-read-offset): the tracks may start a few hundredths
+of a second early or late. A disc that wasn't checked as good is listed in
 [Needs tags](needs-tags.md), with one of these:
 
 | | |

@@ -1,0 +1,2 @@
+# CD drives' read offset corrections, in samples: a line a model, its maker and model, a tab, and its offset (+6), or
+# "purged" when the model's drives don't all have the same. Empty for now, so every drive learns its own.

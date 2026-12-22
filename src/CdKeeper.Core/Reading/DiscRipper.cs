@@ -66,6 +66,8 @@ public sealed class DiscRip : IDisposable
     internal SectorState[] States { get; }
     /// <summary>The read offset the audio is corrected by: the one read with, until checking finds the drive's own.</summary>
     public int ReadOffset { get; internal set; }
+    /// <summary>What's known of the drive's own read offset, once the disc was checked: for the log.</summary>
+    public DriveOffset? DriveOffset { get; set; }
     public SubChannelCodes Codes { get; } = new();
 
     /// <summary>The drive's sectors read, as ranges of the first and the one after the last.</summary>

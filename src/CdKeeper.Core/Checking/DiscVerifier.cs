@@ -3,10 +3,13 @@ using Strongthium.CdKeeper.Reading;
 
 namespace Strongthium.CdKeeper.Checking;
 
-/// <summary>How a read was checked: what CTDB said, how the disc compared, the drive's read offset if it was found, and
-/// the tracks read again.</summary>
+/// <summary>How a read was checked: what CTDB said, how the disc compared, the read offset that made it match if the one
+/// it was read with didn't, and the tracks read again.</summary>
 public sealed record Verification(CtdbLookup Lookup, DiscCheck? Check, int? FoundOffset, IReadOnlyList<int> TracksReadAgain)
 {
+    /// <summary>The read offsets at which the disc matches CTDB: what it says of the drive's own.</summary>
+    public IReadOnlyList<int> Offsets { get; init; } = [];
+
     /// <summary>Every track matched people's reads in CTDB.</summary>
     public bool Accurate => Check?.Accurate == true;
 
@@ -16,25 +19,35 @@ public sealed record Verification(CtdbLookup Lookup, DiscCheck? Check, int? Foun
 
 /// <summary>
 /// Checks a read against CTDB, once the drive has read the disc: looks the disc up; compares each track; when no track
-/// matches at the read's offset, looks for the offset that makes them match (the drive's own, the first time it reads
-/// a disc CTDB knows); reads again, and compares, each track that still doesn't match, then checks again.
+/// matches at the read's offset, looks for the offset that makes them match (the drive's own, or another pressing's);
+/// reads again, and compares, each track that still doesn't match, then checks again.
 /// </summary>
 public static class DiscVerifier
 {
+    /// <param name="learn">The drive's read offset isn't known: every offset the disc matches at is looked for, even when it
+    /// matches as read.</param>
     public static async Task<Verification> VerifyAsync(ICdDrive drive, DiscRip rip, CtdbClient ctdb, ReadOptions options,
-        IProgress<ReadProgress>? progress = null, CancellationToken cancel = default)
+        IProgress<ReadProgress>? progress = null, CancellationToken cancel = default, bool learn = false)
     {
         var lookup = await ctdb.LookupAsync(rip.Disc.Layout, cancel);
         if (lookup.Answer != CtdbAnswer.Found) return new Verification(lookup, null, null, []);
         var audio = new RipAudio(rip);
         var check = CtdbCheck.Check(audio, lookup.Entries);
         int? foundOffset = null;
-        if (!check.Tracks.Any(t => t.Accurate) && CtdbCheck.FindShift(audio, lookup.Entries) is { } shifted && shifted.Tracks.Any(t => t.Accurate))
+        var matches = check.Tracks.Any(t => t.Accurate);
+        List<int> offsets = matches ? [rip.ReadOffset] : [];
+        if (!matches || learn)
         {
-            // The read offset was wrong (or not known yet): the one that matches CTDB is the drive's.
-            rip.ReadOffset += shifted.Shift;
-            foundOffset = rip.ReadOffset;
-            check = CtdbCheck.Check(audio, lookup.Entries);
+            var shifts = CtdbCheck.FindShifts(audio, lookup.Entries);
+            offsets = [.. offsets.Union(shifts.Select(s => rip.ReadOffset + s.Shift))];
+            if (!matches && shifts.Count > 0)
+            {
+                // The read offset was wrong (or not known yet), or this is another pressing: the disc is kept as it matches
+                // CTDB. Whether it's the drive's own offset takes more discs than one to say.
+                rip.ReadOffset += shifts[0].Shift;
+                foundOffset = rip.ReadOffset;
+                check = CtdbCheck.Check(audio, lookup.Entries);
+            }
         }
 
         var readAgain = new List<int>();
@@ -53,7 +66,7 @@ public static class DiscVerifier
             }
             if (readAgain.Count > 0) check = CtdbCheck.Check(audio, lookup.Entries);
         }
-        return new Verification(lookup, check, foundOffset, readAgain);
+        return new Verification(lookup, check, foundOffset, readAgain) { Offsets = offsets };
     }
 
     /// <summary>The drive's sectors holding a range of the disc's samples, read with this offset.</summary>

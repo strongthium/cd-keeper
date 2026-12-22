@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using Strongthium.CdKeeper.Drives;
 
 namespace Strongthium.CdKeeper.App;
 
@@ -25,7 +26,7 @@ public sealed partial class AboutPage : UserControl
     {
         InitializeComponent();
         ProgramIcon.Source = App.Icon;
-        VersionText.Text = $"Version {Updater.RunningVersion.ToString(4)}";
+        VersionText.Text = $"Version {Updater.RunningVersion.ToString(4)}{(OffsetList.PrivateFile is null ? "" : ", a private build")}";
         Loaded += async (_, _) =>
         {
             if (!busy && (asked is null || DateTime.UtcNow - asked > AskAgainAfter)) await CheckAsync();

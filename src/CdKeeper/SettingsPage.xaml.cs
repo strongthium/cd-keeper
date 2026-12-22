@@ -14,9 +14,31 @@ public sealed class DriveSetting(ICdDrive drive) : INotifyPropertyChanged
     public string Letter => Drive.Letter;
     public string Name => Drive.IsVirtual ? $"{Drive.Name} (virtual)" : Drive.Name;
 
-    public string Note => App.Store.ReadOffset(Drive) is null
-        ? "Its read offset isn't known yet: it's found with the first disc CTDB has."
-        : Drive.Serial is { Length: > 0 } serial ? $"Serial number {serial}" : "";
+    /// <summary>Its serial number, and where its read offset comes from.</summary>
+    public string Note
+    {
+        get
+        {
+            var offset = App.Store.Offset(Drive);
+            var from = offset.Source switch
+            {
+                OffsetSource.Listed => "Read offset from the list of drives.",
+                OffsetSource.Learned => $"Read offset learned from {DriveOffsets.DiscsNeeded} discs.",
+                OffsetSource.Typed => "Read offset typed in.",
+                OffsetSource.Purged => $"This model's drives don't all have the same read offset. {Learning(offset)}",
+                _ => $"Its read offset isn't known yet. {Learning(offset)}",
+            };
+            return Drive.Serial is { Length: > 0 } serial ? $"Serial number {serial}. {from}" : from;
+        }
+    }
+
+    /// <summary>How learning a drive's read offset is going, here and on the Discs page.</summary>
+    public static string Learning(DriveOffset offset)
+    {
+        var guess = offset.Guess.ToString("+0;-0;0", CultureInfo.CurrentCulture);
+        var soFar = offset.Discs switch { 0 => "", 1 => $": 1 so far, which says {guess}", _ => $": {offset.Discs} so far agree on {guess}" };
+        return $"It's learned from {DriveOffsets.DiscsNeeded} CDs that CTDB has{soFar}.";
+    }
 
     public bool Use
     {
@@ -29,14 +51,15 @@ public sealed class DriveSetting(ICdDrive drive) : INotifyPropertyChanged
         }
     }
 
-    /// <summary>The read offset, as typed: blank to have it found again, a number of samples from -3000 to 3000.</summary>
+    /// <summary>The read offset, once it's known. Typed: a number of samples from -3000 to 3000, or blank for the list's, or
+    /// to have it learned again.</summary>
     public string Offset
     {
-        get => App.Store.ReadOffset(Drive)?.ToString(CultureInfo.CurrentCulture) ?? "";
+        get => App.Store.Offset(Drive).Samples?.ToString(CultureInfo.CurrentCulture) ?? "";
         set
         {
             var text = value.Trim();
-            if (text.Length == 0) App.Store.Update(s => { if (s.Drives.TryGetValue(Settings.DriveKey(Drive.Name, Drive.Serial), out var own)) own.ReadOffset = null; });
+            if (text.Length == 0) App.Store.SetReadOffset(Drive, null);
             else if (int.TryParse(text.TrimStart('+'), NumberStyles.AllowLeadingSign, CultureInfo.CurrentCulture, out var offset) && offset is >= -3000 and <= 3000)
                 App.Store.SetReadOffset(Drive, offset);
             Changed();
@@ -66,7 +89,7 @@ public sealed partial class SettingsPage : UserControl
         drives = [.. App.Drives.Select(d => new DriveSetting(d))];
         DriveList.ItemsSource = drives;
         NoDrives.Visibility = drives.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        // A drive switched on or off on the Discs page, or an offset found by the line, shows here too.
+        // A drive switched on or off on the Discs page, or an offset learned by the line, shows here too.
         App.Store.Changed += (_, _) => Dispatcher.BeginInvoke(() =>
         {
             foreach (var drive in drives) drive.Changed();

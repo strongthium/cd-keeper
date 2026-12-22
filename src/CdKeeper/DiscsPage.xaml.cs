@@ -17,6 +17,9 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     public string Status { get => status; set => Set(ref status, value); }
     public string Detail { get => detail; set => Set(ref detail, value); }
     public string Codes { get => codes; set => Set(ref codes, value); }
+    /// <summary>How learning the drive's read offset is going; blank once it's known.</summary>
+    public string Calibration { get => calibration; set => Set(ref calibration, value); }
+    public Visibility CalibrationShown { get => calibrationShown; set => Set(ref calibrationShown, value); }
     /// <summary>How far the disc's read has got, from 0 to 100; shown while there's a read.</summary>
     public double Progress { get => progress; set => Set(ref progress, value); }
     public Visibility ProgressShown { get => progressShown; set => Set(ref progressShown, value); }
@@ -37,9 +40,9 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
 
     public event EventHandler? UseChanged;
 
-    private string status = "Looking…", detail = "", codes = "";
+    private string status = "Looking…", detail = "", codes = "", calibration = "";
     private double progress;
-    private Visibility progressShown = Visibility.Collapsed, startShown = Visibility.Collapsed;
+    private Visibility progressShown = Visibility.Collapsed, startShown = Visibility.Collapsed, calibrationShown = Visibility.Collapsed;
     private bool use;
 
     public event PropertyChangedEventHandler? PropertyChanged;
@@ -58,6 +61,15 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     {
         use = used;
         Changed(nameof(Use));
+    }
+
+    /// <summary>Says that the drive's read offset is still being learned, while it is.</summary>
+    public void ShowCalibration()
+    {
+        var offset = App.Store.Offset(Drive);
+        var learning = Use && !Drive.IsVirtual && !offset.Known;
+        Calibration = learning ? $"This drive's read offset isn't known yet. {DriveSetting.Learning(offset)}" : "";
+        CalibrationShown = learning ? Visibility.Visible : Visibility.Collapsed;
     }
 
     public void ShowOff()
@@ -144,6 +156,7 @@ public sealed partial class DiscsPage : UserControl
                 row.StartAs(App.Settings.Uses(row.Drive));
                 Watch(row);
             }
+            foreach (var row in rows) row.ShowCalibration();
             ShowSummary();
         });
     }
@@ -164,6 +177,7 @@ public sealed partial class DiscsPage : UserControl
         {
             var row = new DriveRow(drive);
             row.StartAs(App.Settings.Uses(drive));
+            row.ShowCalibration();
             rows.Add(row);
             row.UseChanged += (_, _) =>
             {

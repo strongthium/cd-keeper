@@ -17,11 +17,15 @@ internal static class Sample
     private static readonly double[] FirstAlbum = [214.4, 187.2, 243.9, 201.5, 176.3, 228.8, 195.0, 263.1, 182.7, 219.6, 240.2, 305.4];
     private static readonly double[] SummerSongs = [198.4, 223.1, 176.9, 245.0, 210.6, 189.3, 232.8, 201.2, 264.5, 187.7];
 
-    /// <summary>The sample's settings: a made-up music folder, and F:'s read offset found already.</summary>
+    /// <summary>The sample's settings: a made-up music folder, F:'s read offset learned already, and G:'s with one disc of three.</summary>
     public static Settings MadeUpSettings() => new()
     {
         MusicFolder = MusicFolder,
-        Drives = { [Settings.DriveKey("Strongthium Sample Drive", "0001")] = new DriveSettings { ReadOffset = 6 } },
+        Drives =
+        {
+            [Settings.DriveKey("Strongthium Sample Drive", "0001")] = new DriveSettings { ReadOffset = 6, OffsetSource = OffsetSource.Learned },
+            [Settings.DriveKey("Strongthium Sample Drive", "0002")] = new DriveSettings { KeyDiscs = [new KeyDisc { DiscId = "sample", Offsets = [6] }] },
+        },
     };
 
     public static List<ICdDrive> Drives()

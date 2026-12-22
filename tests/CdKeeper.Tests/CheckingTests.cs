@@ -174,10 +174,10 @@ public sealed class CheckingTests
         drive.Insert(disc);
         using var unknown = DiscRipper.Read(drive, info, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
         Assert.DoesNotContain(CtdbCheck.Check(new RipAudio(unknown), entries).Tracks, t => t.Accurate);
-        var found = CtdbCheck.FindShift(new RipAudio(unknown), entries)!;
+        var found = Assert.Single(CtdbCheck.FindShifts(new RipAudio(unknown), entries));
         Assert.Equal(30, found.Shift);
         Assert.True(found.Accurate);
-        Assert.Null(CtdbCheck.FindShift(new RipAudio(unknown), [EntryFor(FakeDisc.Seeded(9, 20, 15, 25))]));
+        Assert.Empty(CtdbCheck.FindShifts(new RipAudio(unknown), [EntryFor(FakeDisc.Seeded(9, 20, 15, 25))]));
     }
 }
 
@@ -302,6 +302,28 @@ public sealed class CtdbClientTests : IDisposable
         Assert.Equal(-48, result.FoundOffset);
         Assert.Equal(-48, rip.ReadOffset);
         Assert.Empty(result.TracksReadAgain);
+    }
+
+    [Fact]
+    public async Task A_disc_pressed_twice_a_few_samples_apart_says_both_offsets_when_learning()
+    {
+        // CTDB has the disc as it is, and a pressing of it whose audio starts 12 samples later: the read matches either way.
+        var disc = FakeDisc.OfLengths(20, 15, 25);
+        var drive = new FakeDrive("F:") { ReadOffset = 30 };
+        drive.Insert(disc);
+        var info = DiscReading.Read(drive)!;
+        using var rip = DiscRipper.Read(drive, info, new ReadOptions { ReadOffset = 30 }, cancel: TestContext.Current.CancellationToken);
+        var other = CtdbCheck.Check(new RipAudio(rip), [], shift: 12);
+        var xml = CheckingTests.AnswerFor(disc).Replace("</ctdb>", $"<entry confidence=\"40\" crc32=\"{other.DiscCrc:x8}\" id=\"2\" trackcrcs=\"{string.Join(' ', other.Tracks.Select(t => t.Crc.ToString("x8")))}\" /></ctdb>");
+        var client = new CtdbClient(new HttpClient(new FakeCtdb(_ => Xml(xml))), cache);
+        var known = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        Assert.Equal([30], known.Offsets);
+        var learning = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken, learn: true);
+        Assert.Equal([30, 42], learning.Offsets.Order());
+        // It matched as read, so it's kept as read.
+        Assert.Null(learning.FoundOffset);
+        Assert.Equal(30, rip.ReadOffset);
+        Assert.True(learning.Accurate);
     }
 
     [Fact]
