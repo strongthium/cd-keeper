@@ -192,9 +192,16 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
         lock (gate) return reads.GetValueOrDefault(sector);
     }
 
+    /// <summary>Called at each look at the disc's table of contents, once the answer is settled and before it's given: for
+    /// putting a disc in at just that moment.</summary>
+    public Action? Looked { get; set; }
+
     public DiscLayout? ReadLayout()
     {
-        lock (gate) return disc?.Layout;
+        DiscLayout? layout;
+        lock (gate) layout = disc?.Layout;
+        Looked?.Invoke();
+        return layout;
     }
 
     public byte[]? ReadCdText() => Disc?.CdTextPacks;

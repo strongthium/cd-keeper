@@ -39,6 +39,8 @@ public sealed class DiscJob(ICdDrive drive)
     /// <summary>What happened, in a line.</summary>
     public string Message { get; internal set; } = "";
     public DiscRecord? Record { get; internal set; }
+    /// <summary>The table of contents of the disc looked at, audio or not.</summary>
+    internal DiscLayout? Looked { get; set; }
 
     /// <summary>A disc on its way as given, for the sample's pictures: nothing is read.</summary>
     public static DiscJob Shown(ICdDrive drive, DateTimeOffset started, Stage stage, string title, string artist, string message, double? done = null,
@@ -78,6 +80,9 @@ public sealed class Keeper : IDisposable
     private readonly List<ICdDrive> drives;
     private readonly Dictionary<ICdDrive, EventHandler> watching = [];
     private readonly HashSet<ICdDrive> busy = [];
+    // Drives whose disc changed while the line was at them: looked at again once it's done, so a disc put in at that
+    // moment isn't missed.
+    private readonly HashSet<ICdDrive> changed = [];
     private readonly Lock gate = new();
     private readonly List<DiscJob> jobs = [];
     private readonly Channel<Pending> queue = Channel.CreateUnbounded<Pending>();
@@ -133,7 +138,9 @@ public sealed class Keeper : IDisposable
             if (!store.Settings.Uses(drive)) return;
             EventHandler handler = (_, _) =>
             {
-                if (store.Settings.StartOnInsert) Begin(drive);
+                if (!store.Settings.StartOnInsert) return;
+                lock (gate)
+                    if (!Begin(drive)) changed.Add(drive);
             };
             watching[drive] = handler;
             drive.MediaChanged += handler;
@@ -142,14 +149,18 @@ public sealed class Keeper : IDisposable
     }
 
     /// <summary>Starts backing up the disc in a drive, unless it's already at it. Returns false when it is.</summary>
-    public bool Begin(ICdDrive drive)
+    public bool Begin(ICdDrive drive) => Begin(drive, done: null);
+
+    /// <param name="done">The disc the line has just finished with in that drive: left alone if it's still the one in it.</param>
+    private bool Begin(ICdDrive drive, DiscLayout? done)
     {
         lock (gate)
         {
             if (stopping.IsCancellationRequested || !busy.Add(drive)) return false;
+            changed.Remove(drive);
             var job = new DiscJob(drive);
             jobs.Add(job);
-            var task = Task.Run(() => ReadAsync(job));
+            var task = Task.Run(() => ReadAsync(job, done));
             running.Add(task);
             _ = task.ContinueWith(_ =>
             {
@@ -157,6 +168,10 @@ public sealed class Keeper : IDisposable
                 {
                     busy.Remove(drive);
                     running.Remove(task);
+                    // In the same breath, so the line never looks idle with a disc waiting to be looked at. A read that
+                    // failed (the disc taken out halfway, say) is begun again even with the same disc.
+                    if (changed.Remove(drive) && store.Settings.StartOnInsert && store.Settings.Uses(drive))
+                        Begin(drive, job.Stage == Stage.Failed ? null : job.Looked);
                 }
             }, TaskScheduler.Default);
         }
@@ -190,19 +205,34 @@ public sealed class Keeper : IDisposable
 
     // ---- At each drive ----
 
-    private async Task ReadAsync(DiscJob job)
+    private async Task ReadAsync(DiscJob job, DiscLayout? done)
     {
         var drive = job.Drive;
         var cancel = stopping.Token;
         try
         {
             var settings = store.Settings;
-            var disc = await Task.Run(() => DiscReading.Read(drive), cancel);
-            if (disc is null)
+            DiscInfo? disc;
+            while ((disc = await Task.Run(() => DiscReading.Read(drive), cancel)) is null)
             {
-                // Taken out, or a disc of data only: nothing to do, and nothing to say once it's gone.
-                if (drive.ReadLayout() is null) Remove(job);
-                else Say(job, Stage.NotAudio, "Not an audio CD.");
+                // No disc, or one of data only: nothing to do, and nothing to say of an empty drive.
+                job.Looked = drive.ReadLayout();
+                if (job.Looked is null || Same(job.Looked, done))
+                {
+                    Remove(job);
+                    return;
+                }
+                if (!job.Looked.AudioTracks.Any())
+                {
+                    Say(job, Stage.NotAudio, "Not an audio CD.");
+                    return;
+                }
+                // An audio disc after all, put in between the two looks: it's looked at again.
+            }
+            job.Looked = disc.Layout;
+            if (Same(disc.Layout, done))
+            {
+                Remove(job);
                 return;
             }
             job.Disc = disc;
@@ -288,6 +318,9 @@ public sealed class Keeper : IDisposable
             Say(job, Stage.Failed, exception.Message, null);
         }
     }
+
+    private static bool Same(DiscLayout layout, DiscLayout? other) =>
+        other is not null && layout.LeadOut == other.LeadOut && layout.Tracks.SequenceEqual(other.Tracks);
 
     private static void Eject(ICdDrive drive, Settings settings)
     {

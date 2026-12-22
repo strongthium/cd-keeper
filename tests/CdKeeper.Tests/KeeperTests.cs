@@ -144,6 +144,43 @@ public sealed class KeeperTests : IDisposable
         Assert.Equal(full, Assert.Single(own.Jobs).Drive);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task A_disc_put_in_while_an_empty_drive_is_being_looked_at_is_backed_up(int look)
+    {
+        var disc = Disc(21, "Hasty Album");
+        var drive = new FakeDrive("H:", "Strongthium Test Drive", "0007");
+        var looks = 0;
+        // The drive has answered "no disc" by the time it's put in: at the first look, or at the one that makes sure.
+        drive.Looked = () => { if (++looks == look) drive.Insert(disc); };
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(Answer)), Path.Combine(folder, "cache"), [drive]);
+        own.Start();
+        await own.IdleAsync();
+        Assert.Equal("Hasty Album", Assert.Single(library.All).Title);
+        Assert.True(drive.Ejected);
+        Assert.Equal(Stage.Done, Assert.Single(own.Jobs).Stage);
+    }
+
+    [Fact]
+    public async Task A_drive_that_says_the_disc_changed_while_its_read_doesnt_have_it_read_twice()
+    {
+        store.Update(s => s.EjectWhenDone = false);
+        var disc = Disc(22, "Steady Album");
+        var drive = new FakeDrive("H:", "Strongthium Test Drive", "0008");
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(Answer)), Path.Combine(folder, "cache"), [drive]);
+        own.Start();
+        await own.IdleAsync();
+        // The same disc said to be new, once, while it's being looked at.
+        var looks = 0;
+        drive.Looked = () => { if (++looks == 1) drive.Insert(disc); };
+        drive.Insert(disc);
+        await own.IdleAsync();
+        Assert.Equal("Steady Album", Assert.Single(library.All).Title);
+        Assert.Single(own.Jobs);
+        Assert.InRange(drive.SectorsRead, disc.Layout.LeadOut, disc.Layout.LeadOut * 3L / 2);
+    }
+
     [Fact]
     public async Task Without_start_on_insert_a_disc_already_in_waits_until_its_drive_is_switched_on_with_it_on()
     {

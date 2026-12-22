@@ -1,5 +1,5 @@
 using System.Buffers.Binary;
-using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using Strongthium.CdKeeper.Drives;
 using Strongthium.CdKeeper.Flac;
@@ -134,11 +134,27 @@ public sealed class FlacTests
     [Fact]
     public void Encoding_is_well_over_real_time()
     {
+        // The encoder's own time on the processor, not the clock's: the other tests run at the same time, and on a PC with
+        // few processors the clock counts their work too.
         var audio = DiscAudio(30);
-        var watch = Stopwatch.StartNew();
+        var before = ProcessorTime();
         Encode(audio);
-        var speed = 30 / watch.Elapsed.TotalSeconds;
+        var speed = 30 / (ProcessorTime() - before).TotalSeconds;
         // In a Debug build, as the tests run; a Release build is about five times as fast.
         Assert.True(speed > 10, $"{speed:0}x real time");
     }
+
+    /// <summary>How long this thread has run on a processor.</summary>
+    private static TimeSpan ProcessorTime()
+    {
+        Assert.True(GetThreadTimes(GetCurrentThread(), out _, out _, out var kernel, out var user));
+        return TimeSpan.FromTicks(kernel + user);
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern nint GetCurrentThread();
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetThreadTimes(nint thread, out long created, out long exited, out long kernel, out long user);
 }
