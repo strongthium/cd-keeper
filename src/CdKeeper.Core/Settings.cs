@@ -40,7 +40,10 @@ public sealed class Settings
     public string MusicFolder { get; set; } = DefaultMusicFolder;
     public string FolderPattern { get; set; } = @"{album artist}\{album} ({year})";
     public string FilePattern { get; set; } = "{track} {title}";
-    /// <summary>For an album of more than one disc, which all go in the one folder.</summary>
+    /// <summary>Each disc's own folder in the album's, for an album of more than one disc. Blank, or without {disc}, they
+    /// all go in the album's folder.</summary>
+    public string DiscFolderPattern { get; set; } = "Disk {disc}";
+    /// <summary>The files of an album of more than one disc, when its discs have no folders of their own.</summary>
     public string DiscFilePattern { get; set; } = "{disc}-{track} {title}";
 
     // ---- The line ----

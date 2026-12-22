@@ -16,7 +16,7 @@ says *Not kept: First Album* on the Discs page, with the reason under it; the Qu
 | | |
 |---|---|
 | *Not an audio CD* | the disc has no audio tracks (a CD-ROM, a DVD). It's left in the drive |
-| *Already kept, in …* | the disc was kept before, and its files are still there: it's ejected, not read. To keep it again, delete its folder first |
+| *Already kept, in …* | the disc was kept before, and its files are still there: it's ejected, not read. To keep it again, [remove it](kept.md#removing-a-disc) first |
 | *Couldn't read the disc*, with a reason | the drive wouldn't give the disc's table of contents: the disc upside down, badly scratched, or not a CD. Clean it, or try another drive |
 | *Stopped.* | CD Keeper quit (or was updated) while the disc was read. Put it in again |
 | *Stopped before it was written.* | CD Keeper quit while the disc waited to be written, or was written. Put it in again: no file of it looks finished |
@@ -24,6 +24,10 @@ says *Not kept: First Album* on the Discs page, with the reason under it; the Qu
 | *Not written: …* | the files couldn't be written: the music folder's drive is full, or it can't be written to, or a file is in use. Free some room, or choose another **Music folder** in [Settings](settings.md), and put the disc in again |
 | *Not written: … didn't decode back to the disc's audio, so it wasn't kept.* | a file, decoded again, wasn't the disc's audio: this shouldn't happen, and points at the PC's memory or disk. Put the disc in again |
 | *A copy was already there: this one is beside it.* | after how it was checked: files of this disc were already in the album's folder (from another program, say), so this copy went in a folder named `… (copy 2)` beside it |
+
+When [removing a disc](kept.md#removing-a-disc): *Not removed:* and why. A song is in use, by a music player most likely:
+close it and try again. *The disc was tagged or read again meanwhile* means what it says: close the window, and look
+at the disc in the list again.
 
 How a kept disc was checked is on the [Kept](kept.md) page. *Its drive's read offset isn't known yet* there means CTDB
 couldn't say where the disc's audio starts, and the drive is still

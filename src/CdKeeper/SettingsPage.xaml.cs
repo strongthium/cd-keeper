@@ -113,7 +113,10 @@ public sealed partial class SettingsPage : UserControl
         FolderBox.Text = S.MusicFolder;
         FolderPatternBox.Text = S.FolderPattern;
         FilePatternBox.Text = S.FilePattern;
+        DiscFolderBox.Text = S.DiscFolderPattern;
         DiscPatternBox.Text = S.DiscFilePattern;
+        // Only without folders of their own do a set's files need the disc in their names.
+        DiscPatternLabel.Visibility = DiscPatternBox.Visibility = S.DiscFolderPattern.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
         StartBox.IsChecked = S.StartOnInsert;
         EjectBox.IsChecked = S.EjectWhenDone;
         VirtualBox.IsChecked = S.IncludeVirtualDrives;
@@ -206,6 +209,8 @@ public sealed partial class SettingsPage : UserControl
         S.MusicFolder = Kept(FolderBox.Text, S.MusicFolder);
         S.FolderPattern = Kept(FolderPatternBox.Text, S.FolderPattern);
         S.FilePattern = Kept(FilePatternBox.Text, S.FilePattern);
+        var discs = DiscFolderBox.Text.Trim();
+        S.DiscFolderPattern = discs.Length == 0 || discs.Contains("{disc}", StringComparison.OrdinalIgnoreCase) ? discs : discs + " {disc}";
         S.DiscFilePattern = Kept(DiscPatternBox.Text, S.DiscFilePattern);
         if (int.TryParse(LimitBox.Text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var minutes) && minutes is >= 1 and <= 240) S.DiscTimeLimitMinutes = minutes;
         if (int.TryParse(CoverBox.Text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var size) && size is >= 200 and <= 4000) S.CoverSize = size;

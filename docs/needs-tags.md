@@ -31,6 +31,8 @@ tagged, or *music-id doesn't know any more of these yet.*
 **Choose the album…** finds it in music-id yourself, by its name or a MusicBrainz address, or takes the names of its
 songs and a cover from you: see [Which album is this?](which-album-is-this.md). A disc tagged by hand isn't asked about again.
 
+The bin removes a disc, as on the Kept page: see [Removing a disc](kept.md#removing-a-disc).
+
 ## Discs to read again
 
 With a warning sign beside them, and why:

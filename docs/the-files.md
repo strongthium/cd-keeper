@@ -21,15 +21,26 @@ D:\Music\                                 the music folder (Settings)
       Northern Lights.cue
       Northern Lights.log
   Ada Band\
-    Live at the Hall (1997)\              both discs of an album in one folder
-      1-01 Opening.flac                   {disc}-{track} {title}
-      ...
-      2-05 Last Song.flac
-      Live at the Hall (disc 1).cue
-      Live at the Hall (disc 1).log
-      Live at the Hall (disc 2).cue
-      Live at the Hall (disc 2).log
+    Live at the Hall (1997)\              an album of two discs
+      Disk 1\                             Disk {disc}
+        01 Opening.flac
+        ...
+        cover.jpg
+        Live at the Hall (disc 1).cue
+        Live at the Hall (disc 1).log
+      Disk 2\
+        01 Encore.flac
+        ...
+        cover.jpg
+        Live at the Hall (disc 2).cue
+        Live at the Hall (disc 2).log
 ```
+
+An album of one disc goes straight in its folder. Each disc of a set goes in a folder of its own in the album's, with
+its cover, cue sheet and log. A set kept by an earlier CD Keeper, with every disc together in the album's folder
+(`1-01 Opening.flac`, `2-01 Encore.flac`), is put in these folders by itself, half a minute after CD Keeper starts:
+its files are moved and renamed, and nothing in the songs changes. One whose folder you've renamed or moved is left as
+it is, and so is a disc with a song in use, until the next time.
 
 The patterns are in [Settings](settings.md). Names are made safe for Windows:
 

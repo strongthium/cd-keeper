@@ -55,6 +55,10 @@ public sealed class DiscRecord
     /// <summary>The same disc, for changing some of what's known of it.</summary>
     internal DiscRecord Copy() => (DiscRecord)MemberwiseClone();
 
+    /// <summary>The album it's a disc of, for telling which discs go together.</summary>
+    [JsonIgnore]
+    public string Set => DiscTotal > 1 ? $"{ReleaseMbid}|{Artist}|{Title}" : $"{DiscId}|{Folder}";
+
     [JsonIgnore]
     public DiscLayout Layout => new([.. Tracks.Select(t => new TrackEntry(t[0], t[1], t[2] != 0, t[3] != 0, t[4] != 0))], LeadOut);
 
@@ -121,6 +125,23 @@ public sealed class Library
             var kept = records.Where(r => r.ReleaseMbid == mbid && r.DiscId != discId).ToList();
             return kept.Count > 0 && kept.All(r => r.DiscNumber != album.DiscNumber);
         }
+    }
+
+    /// <summary>The discs kept of the same album as this one, itself among them, in order.</summary>
+    public List<DiscRecord> SetOf(DiscRecord record)
+    {
+        lock (gate) return record.DiscTotal < 2 ? [record] : [.. records.Where(r => r.Set == record.Set).OrderBy(r => r.DiscNumber)];
+    }
+
+    /// <summary>Forgets a disc: put in again, it's read again.</summary>
+    public void Remove(DiscRecord record)
+    {
+        lock (gate)
+        {
+            if (!records.Remove(record)) return;
+            Save();
+        }
+        Changed?.Invoke(this, EventArgs.Empty);
     }
 
     /// <summary>Adds a disc, or puts it in the place of the record with the same disc ID and folder.</summary>

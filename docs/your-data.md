@@ -39,7 +39,7 @@ To remove CD Keeper, quit it from the tray and delete `cd-keeper.exe`, then the 
 
 | | |
 |---|---|
-| The music folder | the albums it writes, and tags and names again when a disc is tagged later or by hand. It never deletes an album; it replaces the files of a disc read again, and moves a disc's files when its tags move it to another folder |
+| The music folder | the albums it writes, and tags and names again when a disc is tagged later or by hand. It deletes a disc's files only when you [remove it](kept.md#removing-a-disc), to the Recycle Bin where there is one; it replaces the files of a disc read again, and moves a disc's files when its tags move it to another folder, or to put the discs of a set each in its own |
 | The drives | it ejects each disc when it's done, with **Eject it once it's read and checked** on |
 | AutoPlay | while it runs, it tells Windows not to show AutoPlay for the discs it's about to back up: see [The tray](tray.md). Nothing of Windows' settings is changed |
 | An update | replaces `cd-keeper.exe` with the new version, when **Update to … and restart** is pressed: see [About and updates](about.md) |

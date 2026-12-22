@@ -1,0 +1,28 @@
+<Window x:Class="Strongthium.CdKeeper.App.RemoveWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:Strongthium.CdKeeper.App"
+        Title="Remove a disc" Width="600" SizeToContent="Height" ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
+  <!-- Removing a kept disc: its files to the Recycle Bin (or, on a drive without one, for good), or only its place in the
+       list. -->
+  <StackPanel Margin="28,22,28,20">
+    <DockPanel>
+      <local:CoverView x:Name="CoverPicture" Width="96" Height="96" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,18,0" />
+      <StackPanel>
+        <TextBlock x:Name="Heading" Style="{StaticResource Heading}" FontSize="18" TextWrapping="Wrap" />
+        <TextBlock x:Name="DiscText" Style="{StaticResource Muted}" Margin="0,2,0,0" TextWrapping="Wrap" />
+        <TextBlock x:Name="FolderText" Style="{StaticResource Caption}" Margin="0,4,0,0" TextWrapping="Wrap" />
+      </StackPanel>
+    </DockPanel>
+    <CheckBox x:Name="SetBox" Margin="0,16,0,0" Visibility="Collapsed" Checked="Set_Changed" Unchecked="Set_Changed" />
+    <TextBlock x:Name="WhatText" Margin="0,16,0,0" TextWrapping="Wrap" />
+    <TextBlock x:Name="StatusText" Style="{StaticResource Muted}" Margin="0,10,0,0" TextWrapping="Wrap" Visibility="Collapsed" />
+    <DockPanel Margin="0,20,0,0" LastChildFill="False">
+      <Button x:Name="CancelButton" DockPanel.Dock="Right" Content="Cancel" Padding="16,6" Margin="8,0,0,0" IsCancel="True" IsDefault="True" />
+      <Button x:Name="BinButton" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Content="Move to the Recycle Bin" Click="Bin_Click" />
+      <Button x:Name="ListButton" DockPanel.Dock="Left" Content="Keep the files" Padding="16,6" Click="List_Click"
+              ToolTip="Only takes it off CD Keeper's list. The songs stay where they are." />
+    </DockPanel>
+  </StackPanel>
+</Window>

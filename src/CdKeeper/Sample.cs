@@ -131,7 +131,7 @@ internal static class Sample
         DiscRecord Record(string title, string artist, double[] lengths, DiscStanding standing, string result, int minutesAgo, int disc = 1, int discs = 1, string? mbid = null)
         {
             var layout = FakeDisc.Seeded((uint)(title.Length + minutesAgo), lengths).Layout;
-            var folder = Path.Combine(MusicFolder, artist, $"{title} (1997)");
+            var folder = Path.Combine(MusicFolder, artist, $"{title} (1997)", discs > 1 ? $"Disk {disc}" : "");
             return new DiscRecord
             {
                 DiscId = DiscIds.MusicBrainz(layout),

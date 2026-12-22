@@ -18,7 +18,14 @@ public static class Retagger
 
     /// <param name="dropArt">The art the files have is another album's: with no cover given, they go without.</param>
     public static WrittenAlbum Retag(IReadOnlyList<string> files, DiscInfo disc, AlbumTags album, Cover? cover, Settings settings,
-        IReadOnlyDictionary<(int Track, int Index), int>? indexes = null, bool dropArt = false)
+        IReadOnlyDictionary<(int Track, int Index), int>? indexes = null, bool dropArt = false) => Place(files, disc, album, cover, settings, indexes, dropArt, tag: true);
+
+    /// <summary>Moves a disc's files to where the settings put them now, named for the tags they have; nothing in them changes.</summary>
+    public static WrittenAlbum Move(IReadOnlyList<string> files, DiscInfo disc, Settings settings, IReadOnlyDictionary<(int Track, int Index), int>? indexes = null) =>
+        Place(files, disc, Tagged(files, disc), null, settings, indexes, dropArt: false, tag: false);
+
+    private static WrittenAlbum Place(IReadOnlyList<string> files, DiscInfo disc, AlbumTags album, Cover? cover, Settings settings,
+        IReadOnlyDictionary<(int Track, int Index), int>? indexes, bool dropArt, bool tag)
     {
         var tracks = disc.Layout.AudioTracks.ToList();
         if (files.Count != tracks.Count) throw new ArgumentException($"The disc has {tracks.Count} audio tracks, and {files.Count} files were given.");
@@ -43,22 +50,47 @@ public static class Retagger
         Directory.CreateDirectory(folder);
 
         // Tagged where they are, moved under work names, then given their own: the new names can be the old ones swapped.
-        var work = new List<string>();
-        for (var i = 0; i < tracks.Count; i++)
+        var moves = new List<(string From, string To)>();
+        void MoveFile(string from, string to, bool overwrite)
         {
-            var path = files[i];
-            var old = new FlacDecoder(File.ReadAllBytes(path));
-            var carried = old.Metadata.Where(b => b.Type == MetadataBlock.VorbisCommentType)
-                .SelectMany(b => MetadataBlock.ReadVorbisComment(b.Data, out _)).Where(t => Kept.Contains(t.Name)).ToList();
-            var blocks = new List<MetadataBlock> { MetadataBlock.VorbisComment(vendor, VorbisTags.For(album, trackTags[i], carried)) };
-            if (pictures is not null) blocks.AddRange(pictures);
-            else if (!dropArt) blocks.AddRange(old.Metadata.Where(b => b.Type == MetadataBlock.PictureType));
-            Rewrite(path, blocks);
-            var moved = Path.Combine(folder, names[i] + ".cd-keeper-move");
-            File.Move(path, moved, overwrite: true);
-            work.Add(moved);
+            File.Move(from, to, overwrite);
+            moves.Add((from, to));
         }
-        for (var i = 0; i < work.Count; i++) File.Move(work[i], Path.Combine(folder, names[i]), overwrite: !moving);
+        try
+        {
+            for (var i = 0; i < tracks.Count; i++)
+            {
+                if (tag)
+                {
+                    var old = new FlacDecoder(File.ReadAllBytes(files[i]));
+                    var carried = old.Metadata.Where(b => b.Type == MetadataBlock.VorbisCommentType)
+                        .SelectMany(b => MetadataBlock.ReadVorbisComment(b.Data, out _)).Where(t => Kept.Contains(t.Name)).ToList();
+                    var blocks = new List<MetadataBlock> { MetadataBlock.VorbisComment(vendor, VorbisTags.For(album, trackTags[i], carried)) };
+                    if (pictures is not null) blocks.AddRange(pictures);
+                    else if (!dropArt) blocks.AddRange(old.Metadata.Where(b => b.Type == MetadataBlock.PictureType));
+                    Rewrite(files[i], blocks);
+                }
+                MoveFile(files[i], Path.Combine(folder, names[i] + ".cd-keeper-move"), overwrite: true);
+            }
+            for (var i = 0; i < tracks.Count; i++) MoveFile(Path.Combine(folder, names[i] + ".cd-keeper-move"), Path.Combine(folder, names[i]), overwrite: !moving);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            // A song is in use (being played, say): those moved go back, so the disc is whole where it was.
+            foreach (var (from, to) in moves.AsEnumerable().Reverse())
+            {
+                try
+                {
+                    File.Move(to, from);
+                }
+                catch (Exception back) when (back is IOException or UnauthorizedAccessException)
+                {
+                    // Taken by another program that very moment: it stays where it got to.
+                }
+            }
+            if (moving) DeleteEmptyParents(folder, settings.MusicFolder);
+            throw;
+        }
 
         var discName = AlbumNames.DiscName(album);
         if (cover is not null) File.WriteAllBytes(Path.Combine(folder, ImageInfo.Of(cover.Whole).Mime == "image/png" ? "cover.png" : "cover.jpg"), cover.Whole);
@@ -125,6 +157,22 @@ public static class Retagger
         if (pictures.FirstOrDefault(p => p.Type == 3).Image is not { } front) return null;
         var whole = Directory.GetFiles(Path.GetDirectoryName(files[0])!, "cover.*").Select(File.ReadAllBytes).FirstOrDefault(CoverClient.Usable) ?? front;
         return new Cover(whole, front) { Others = [.. pictures.Where(p => p.Type != 3).Select(p => new Art(p.Type, p.Description, p.Image))] };
+    }
+
+    /// <summary>All that's a disc's own: its songs, its cue sheet and log, and the cover, unless songs that aren't its own
+    /// are beside it. Songs another disc has too are left out, and so is anything CD Keeper didn't write.</summary>
+    internal static List<string> Own(IReadOnlyList<string> files, IEnumerable<string> others)
+    {
+        var taken = new HashSet<string>(others.Select(Path.GetFullPath), StringComparer.OrdinalIgnoreCase);
+        var own = files.Select(Path.GetFullPath).Where(f => !taken.Contains(f) && File.Exists(f)).ToList();
+        if (own.Count == 0) return own;
+        var folder = Path.GetDirectoryName(own[0])!;
+        var alone = !Directory.EnumerateFiles(folder, "*.flac").Any(f => !own.Contains(f, StringComparer.OrdinalIgnoreCase));
+        var (cue, log) = OwnSheets(folder, Path.GetFileName(own[0]));
+        if (cue is not null) own.Add(cue);
+        if (log is not null && (cue is not null || alone)) own.Add(log);
+        if (alone) own.AddRange(Directory.GetFiles(folder, "cover.*").Where(f => Path.GetExtension(f).ToLowerInvariant() is ".jpg" or ".png"));
+        return own;
     }
 
     internal static bool SameFolder(string a, string b) =>

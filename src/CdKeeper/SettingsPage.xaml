@@ -61,19 +61,23 @@
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
               <RowDefinition Height="Auto" />
+              <RowDefinition Height="Auto" />
             </Grid.RowDefinitions>
             <TextBlock Text="Music folder" VerticalAlignment="Center" />
             <TextBox x:Name="FolderBox" Grid.Column="1" LostFocus="Text_LostFocus" />
             <Button Grid.Column="2" Content="Choose…" Margin="8,0,0,0" Click="ChooseFolder_Click" />
             <TextBlock Grid.Row="1" Text="Album folder" VerticalAlignment="Center" Margin="0,8,0,0" />
             <TextBox x:Name="FolderPatternBox" Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" LostFocus="Text_LostFocus" />
-            <TextBlock Grid.Row="2" Text="Each track" VerticalAlignment="Center" Margin="0,8,0,0" />
-            <TextBox x:Name="FilePatternBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" LostFocus="Text_LostFocus" />
-            <TextBlock Grid.Row="3" Text="Albums of more discs" VerticalAlignment="Center" Margin="0,8,0,0" />
-            <TextBox x:Name="DiscPatternBox" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" LostFocus="Text_LostFocus" />
+            <TextBlock Grid.Row="2" Text="Each disc of a set" VerticalAlignment="Center" Margin="0,8,0,0" />
+            <TextBox x:Name="DiscFolderBox" Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" LostFocus="Text_LostFocus"
+                     ToolTip="A folder in the album's for each disc of an album of more than one. Blank, they all go in the album's folder." />
+            <TextBlock Grid.Row="3" Text="Each track" VerticalAlignment="Center" Margin="0,8,0,0" />
+            <TextBox x:Name="FilePatternBox" Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" LostFocus="Text_LostFocus" />
+            <TextBlock x:Name="DiscPatternLabel" Grid.Row="4" Text="Each track of a set" VerticalAlignment="Center" Margin="0,8,0,0" />
+            <TextBox x:Name="DiscPatternBox" Grid.Row="4" Grid.Column="1" Grid.ColumnSpan="2" Margin="0,8,0,0" LostFocus="Text_LostFocus" />
           </Grid>
           <TextBlock Style="{StaticResource Caption}" Margin="0,10,0,0"
-                     Text="In the names: {album artist}, {album}, {year}, {disc}, {track}, {title} and {artist}. Every disc of an album goes in the same folder. Each track is a FLAC file, with its tags and cover inside it." />
+                     Text="In the names: {album artist}, {album}, {year}, {disc}, {track}, {title} and {artist}. An album of one disc goes straight in its folder; each disc of a set gets one of its own in the album's. Each track is a FLAC file, with its tags and cover inside it." />
         </StackPanel>
       </Border>
 

@@ -44,6 +44,10 @@
           <DataTemplate DataType="{x:Type local:ListItem}">
             <Border Style="{StaticResource Card}" Margin="0,0,0,10" Padding="18,14">
               <DockPanel>
+                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="9,6" ToolTip="Remove…" AutomationProperties.Name="Remove"
+                        Visibility="{Binding PickShown}" Click="Remove_Click">
+                  <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="16" />
+                </Button>
                 <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="12,6" Content="Open folder"
                         Visibility="{Binding FolderShown}" Click="Open_Click" />
                 <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Padding="12,6" Content="{Binding PickText}"

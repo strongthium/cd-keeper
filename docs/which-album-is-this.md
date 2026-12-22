@@ -64,7 +64,7 @@ finds nothing. It starts with what the files' tags say now.
 |---|---|
 | **Album**, **Artist** | the album's name, and its artist. The album's name is needed |
 | **Year** | four digits, or nothing |
-| **Disc** … **of** … | for an album of more than one disc: its discs go in one folder, named with the disc first |
+| **Disc** … **of** … | for an album of more than one disc: its discs go in one folder, each in its own there (`Disk 2`) |
 | The songs | one line for each track of the disc, with where it **Starts** and its **Length**, as the disc has them, to tell which is which. Type its **Song** name, and its **Artist** only where it isn't the album's. **Enter** goes to the next one. A name left blank is *Track* and its number |
 | **Paste song names** | fills the names in from a list copied from a web page or anywhere, one a line: numbers before them and lengths after them are left out. Pasting a list in one song's box fills the songs from there down |
 
@@ -84,7 +84,7 @@ Either way, *Tagging the files…*, then the window closes:
 
 - each file's tags and cover are put in place of the old ones, in the room kept in each file for them, without the
   audio being written again (tags too big for the room are written with a new copy of the file);
-- the files, and the folder, are named for the new tags; another disc of the same album already kept joins its folder;
+- the files, and the folder, are named for the new tags; the discs of a set go together in the album's folder;
 - the cue sheet is written again, and the log keeps its words under the album's new name;
 - the cover and the album's other art are fetched for a release from music-id; details typed in keep the cover the disc
   had, unless another is picked;

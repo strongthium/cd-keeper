@@ -106,18 +106,23 @@ playing speed on average (8 times at the disc's start, 20 at its edge), and all 
 D:\Music\
   Ada Band\
     Live at the Hall (1997)\
-      1-01 Opening.flac             a disc of more than one: the disc number first
+      Disk 1\                       each disc of a set in a folder of its own
+        01 Opening.flac
+        ...
+        cover.jpg                   the whole cover; a smaller one is inside each file
+        Live at the Hall (disc 1).cue
+        Live at the Hall (disc 1).log
+      Disk 2\
+        01 Encore.flac
+        ...
+  Bea Singer\
+    Northern Lights (1997)\         an album of one disc: straight in its folder
+      01 Early Light.flac
       ...
-      2-05 Last Song.flac
-      cover.jpg                     the whole cover; a smaller one is inside each file
-      Live at the Hall (disc 1).cue
-      Live at the Hall (disc 1).log
-      Live at the Hall (disc 2).cue
-      Live at the Hall (disc 2).log
 ```
 
 The folders and names are patterns in Settings (`{album artist}\{album} ({year})` and `{track} {title}` to begin
-with). Every disc of an album goes in its one folder. The tags are those Picard writes, with MusicBrainz's IDs, so other
+with). The discs of a set go together, as `Disk 1`, `Disk 2` and so on in the album's folder. The tags are those Picard writes, with MusicBrainz's IDs, so other
 taggers and music servers read them as their own. The log says how the disc was read and checked; the cue sheet,
 with its gaps appended, burns it back as it was.
 

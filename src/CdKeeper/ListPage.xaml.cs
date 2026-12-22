@@ -83,7 +83,9 @@ public sealed partial class ListPage : UserControl
             j.Record?.Published ?? (j.Expected is { Identified: true } expected ? expected.Published : "")))];
 
     private static List<ListItem> Records(DiscStanding standing) =>
-        App.Library is not { } library ? [] : [.. library.All.Where(r => r.Standing == standing).OrderByDescending(r => r.When).Select(r => new ListItem(
+        App.Library is not { } library ? [] : [.. library.All.Where(r => r.Standing == standing)
+            // The discs of a set together, in order, where the newest of them goes.
+            .GroupBy(r => r.Set).OrderByDescending(s => s.Max(r => r.When)).SelectMany(s => s.OrderBy(r => r.DiscNumber)).Select(r => new ListItem(
             standing switch { DiscStanding.Kept => "\uE73E", DiscStanding.NeedsTags => "\uE8EC", _ => "\uE7BA" },
             r.Title,
             $"{r.Artist}" + (r.DiscTotal > 1 ? $" · disc {r.DiscNumber} of {r.DiscTotal}" : "") + $" · {r.When:yyyy-MM-dd HH:mm}",
@@ -135,6 +137,13 @@ public sealed partial class ListPage : UserControl
     {
         if (sender is FrameworkElement { DataContext: ListItem { Record: { } record } } && Window.GetWindow(this) is { } window && PickWindow.Open(window, record))
             Summary.Text = "Tagged. It's on the Kept page" + (record.Standing == DiscStanding.ReadAgain ? ", once it's read again." : ".");
+    }
+
+    private void Remove_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not FrameworkElement { DataContext: ListItem { Record: { } record } } || Window.GetWindow(this) is not { } window) return;
+        var removed = RemoveWindow.Ask(window, record);
+        if (removed > 0) Summary.Text = removed == 1 ? $"Removed {record.Title}." : $"Removed {removed} discs of {record.Title}.";
     }
 
     private void Open_Click(object sender, RoutedEventArgs e)

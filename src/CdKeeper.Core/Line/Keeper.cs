@@ -431,6 +431,8 @@ public sealed class Keeper : IDisposable
             await filing.WaitAsync(cancel);
             try
             {
+                // Tagged again, moved or removed while its cover was fetched, say.
+                earlier = library.Find(rip.Disc.DiscId);
                 var (earlierCue, earlierLog) = earlier is { Files.Count: > 0 } && Directory.Exists(Path.GetDirectoryName(earlier.Files[0]))
                     ? Retagger.OwnSheets(Path.GetDirectoryName(earlier.Files[0])!, Path.GetFileName(earlier.Files[0])) : (null, null);
                 written = await Task.Run(() => AlbumWriter.Write(new RipAudio(rip), job.Drive, rip, album, cover, settings, verification, cancel, earlier?.Files), cancel);
@@ -541,6 +543,7 @@ public sealed class Keeper : IDisposable
     {
         try
         {
+            await ArrangeAsync();
             await CheckKeptAsync();
             await RecheckAsync();
         }
@@ -548,6 +551,71 @@ public sealed class Keeper : IDisposable
         {
             // CD Keeper is closing.
         }
+    }
+
+    /// <summary>
+    /// Puts the discs of a set that an earlier CD Keeper kept together in the album's folder each in its own there ("Disk 1").
+    /// Only those are moved: a folder the owner has renamed or put elsewhere is left as it is. Returns how many were moved.
+    /// </summary>
+    public async Task<int> ArrangeAsync()
+    {
+        var settings = store.Settings;
+        var cancel = stopping.Token;
+        var moved = 0;
+        foreach (var record in library.All.Where(r => r.DiscTotal > 1))
+        {
+            if (AlbumNames.DiscFolder(settings, record.DiscNumber, record.DiscTotal) is not { } own || record.Files.Count == 0
+                || string.Equals(Path.GetFileName(record.Folder), own, StringComparison.OrdinalIgnoreCase)) continue;
+            await filing.WaitAsync(cancel);
+            try
+            {
+                if (!library.All.Contains(record) || record.Files.Any(f => !File.Exists(f))) continue;
+                if (!Retagger.SameFolder(record.Folder, AlbumNames.AlbumFolder(settings, Retagger.Tagged(record.Files, record.Disc)))) continue;
+                var written = await Task.Run(() => Retagger.Move(record.Files, record.Disc, settings, record.IndexPoints), cancel);
+                var updated = record.Copy();
+                updated.Folder = written.Folder;
+                updated.Files = [.. written.Files];
+                library.Replace(record, updated);
+                moved++;
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // A file is in use: next time.
+            }
+            finally
+            {
+                filing.Release();
+            }
+        }
+        return moved;
+    }
+
+    /// <summary>
+    /// Forgets a kept disc, so it's read again when it's put in again; and with <paramref name="bin"/>, has that put away
+    /// what's the disc's own: its songs, cue sheet and log, and the cover when nothing else is in the folder. Files left
+    /// there all the same are an <see cref="IOException"/>, and the disc stays in the list.
+    /// </summary>
+    public async Task RemoveAsync(DiscRecord record, Action<IReadOnlyList<string>>? bin, CancellationToken cancel = default)
+    {
+        await filing.WaitAsync(cancel);
+        try
+        {
+            if (!library.All.Contains(record)) throw new IOException("The disc was tagged or read again meanwhile.");
+            if (bin is not null && Retagger.Own(record.Files, library.All.Where(r => r != record).SelectMany(r => r.Files)) is { Count: > 0 } own)
+            {
+                bin(own);
+                if (own.FirstOrDefault(File.Exists) is { } left) throw new IOException($"{Path.GetFileName(left)} is still there: it's in use, or can't be removed.");
+                Retagger.DeleteEmptyParents(Path.GetDirectoryName(own[0])!, store.Settings.MusicFolder);
+            }
+            library.Remove(record);
+        }
+        finally
+        {
+            filing.Release();
+        }
+        List<DiscJob> gone;
+        lock (gate) gone = [.. jobs.Where(j => j.Stage is Stage.Done or Stage.AlreadyKept && j.Disc?.DiscId == record.DiscId)];
+        foreach (var job in gone) Remove(job);
     }
 
     /// <summary>Asks music-id again about every kept disc it didn't know, and tags those it knows now. Returns how many.</summary>

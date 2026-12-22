@@ -30,8 +30,9 @@ own server. It asks nowhere else for them. See [music-id](https://github.com/str
 |---|---|
 | **Music folder** | where every album goes: your Music folder to begin with. **Choose…** picks another |
 | **Album folder** | the folders in it, as a pattern: `{album artist}\{album} ({year})` to begin with. A `\` starts a folder in a folder |
+| **Each disc of a set** | the folder each disc of an album of more than one gets in the album's: `Disk {disc}`, as `Disk 2`. An album of one disc goes straight in the album folder. Left blank, the discs of a set go in the album folder together |
 | **Each track** | each file's name: `{track} {title}`, as `01 Early Light.flac` |
-| **Albums of more discs** | each file's name when the album has more than one disc: `{disc}-{track} {title}`, as `2-01 Opening.flac`. Every disc of an album goes in the same folder |
+| **Each track of a set** | there when **Each disc of a set** is blank: each file's name then, `{disc}-{track} {title}`, as `2-01 Opening.flac` |
 
 In the names: `{album artist}`, `{album}`, `{year}`, `{disc}`, `{track}`, `{title}` and `{artist}` (the track's).
 A name left without a value loses its brackets: an album with no year is `First Album`, not `First Album ()`. How names

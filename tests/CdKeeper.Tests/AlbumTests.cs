@@ -117,8 +117,14 @@ public sealed class AlbumTests : IDisposable
     {
         var settings = new Settings { MusicFolder = @"D:\Music" };
         var album = Album();
-        Assert.Equal(@"D:\Music\Various Artists\Best Of - The Years (1997)", AlbumNames.Folder(settings, album));
-        Assert.Equal("2-02 Song Two - Reprise", AlbumNames.FileName(settings, album, album.Tracks[1]));
+        Assert.Equal(@"D:\Music\Various Artists\Best Of - The Years (1997)\Disk 2", AlbumNames.Folder(settings, album));
+        Assert.Equal("02 Song Two - Reprise", AlbumNames.FileName(settings, album, album.Tracks[1]));
+        // Without folders for a set's discs, and with the disc in the album's folder already.
+        var flat = new Settings { MusicFolder = @"D:\Music", DiscFolderPattern = "" };
+        Assert.Equal(@"D:\Music\Various Artists\Best Of - The Years (1997)", AlbumNames.Folder(flat, album));
+        Assert.Equal("2-02 Song Two - Reprise", AlbumNames.FileName(flat, album, album.Tracks[1]));
+        var own = new Settings { MusicFolder = @"D:\Music", FolderPattern = @"{album}\CD{disc}" };
+        Assert.Equal(@"D:\Music\Best Of - The Years\CD2", AlbumNames.Folder(own, album));
         var single = album with { DiscTotal = 1, Date = null, Artists = [new Credit("AC/DC")] };
         Assert.Equal(@"D:\Music\AC-DC\Best Of - The Years", AlbumNames.Folder(settings, single));
         Assert.Equal("01 Song One", AlbumNames.FileName(settings, single, album.Tracks[0]));
@@ -251,7 +257,8 @@ public sealed class AlbumTests : IDisposable
         var written = AlbumWriter.Write(new RipAudio(rip), drive, rip, album, cover, settings, null, TestContext.Current.CancellationToken);
 
         Assert.False(written.SetAside);
-        Assert.Equal(["2-01 Song One.flac", "2-02 Song Two - Reprise.flac"], written.Files.Select(Path.GetFileName));
+        Assert.Equal("Disk 2", Path.GetFileName(written.Folder));
+        Assert.Equal(["01 Song One.flac", "02 Song Two - Reprise.flac"], written.Files.Select(Path.GetFileName));
         var truth = new TruthAudio(plain);
         foreach (var (file, track) in written.Files.Zip(plain.Layout.Tracks))
         {
@@ -267,7 +274,7 @@ public sealed class AlbumTests : IDisposable
             Assert.Equal(AlbumWriter.Padding, decoder.Metadata.Single(b => b.Type == MetadataBlock.PaddingType).Data.Length);
         }
         Assert.True(File.Exists(Path.Combine(written.Folder, "cover.jpg")));
-        Assert.Contains("FILE \"2-01 Song One.flac\" WAVE", File.ReadAllText(written.CueSheet!));
+        Assert.Contains("FILE \"01 Song One.flac\" WAVE", File.ReadAllText(written.CueSheet!));
         Assert.Contains("CTDB                not asked", File.ReadAllText(written.Log));
         Assert.Empty(Directory.GetFiles(written.Folder, "*.cd-keeper"));
 
@@ -312,6 +319,19 @@ public sealed class RetagTests : IDisposable
     private readonly string folder = WorkFolder.Make("retag");
 
     public void Dispose() => Directory.Delete(folder, recursive: true);
+
+    [Fact]
+    public void Files_deleted_for_good_go_all_or_none_and_a_network_has_no_Recycle_Bin()
+    {
+        string[] files = [Path.Combine(folder, "01.flac"), Path.Combine(folder, "02.flac")];
+        foreach (var file in files) File.WriteAllText(file, "song");
+        using (File.Open(files[1], FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Throws<IOException>(() => RecycleBin.DeleteForGood(files));
+        Assert.All(files, f => Assert.True(File.Exists(f), f));
+        RecycleBin.DeleteForGood(files);
+        Assert.Empty(Directory.GetFiles(folder));
+        Assert.False(RecycleBin.Takes([@"\\server.invalid\music\01.flac"]));
+    }
 
     [Fact]
     public void An_album_is_tagged_again_in_place_its_audio_untouched_and_named_anew()

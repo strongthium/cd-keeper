@@ -387,7 +387,7 @@ public sealed class KeeperTests : IDisposable
     }
 
     [Fact]
-    public async Task Both_discs_of_an_album_go_in_its_one_folder()
+    public async Task Each_disc_of_an_album_goes_in_a_folder_of_its_own_in_the_albums()
     {
         var one = Disc(9, "Double Album", disc: 1, discs: 2, release: "22222222-0000-4000-8000-000000000400");
         var two = Disc(10, "Double Album", disc: 2, discs: 2, release: "22222222-0000-4000-8000-000000000400");
@@ -395,12 +395,142 @@ public sealed class KeeperTests : IDisposable
         await keeper.IdleAsync();
         second.Insert(two);
         await keeper.IdleAsync();
-        var folders = library.All.Select(r => r.Folder).Distinct().ToList();
-        var albumFolder = Assert.Single(folders);
-        Assert.Equal(["1-01 Double Album One.flac", "1-02 Double Album Two.flac", "2-01 Double Album One.flac", "2-02 Double Album Two.flac"],
-            Directory.GetFiles(albumFolder, "*.flac").Select(Path.GetFileName).Order());
+        var album = Path.Combine(store.Settings.MusicFolder, "Ada Band", "Double Album (1997)");
+        Assert.Equal([Path.Combine(album, "Disk 1"), Path.Combine(album, "Disk 2")], library.All.OrderBy(r => r.DiscNumber).Select(r => r.Folder));
+        Assert.Empty(Directory.GetFiles(album));
+        foreach (var record in library.All)
+        {
+            Assert.Equal(["01 Double Album One.flac", "02 Double Album Two.flac"], Directory.GetFiles(record.Folder, "*.flac").Select(Path.GetFileName).Order());
+            Assert.Single(Directory.GetFiles(record.Folder, "*.cue"));
+            Assert.True(File.Exists(Path.Combine(record.Folder, "cover.jpg")));
+        }
         Assert.Equal([1, 2], library.DiscsOf("22222222-0000-4000-8000-000000000400"));
-        Assert.Equal(2, Directory.GetFiles(albumFolder, "*.cue").Length);
+        Assert.Equal([1, 2], library.SetOf(library.All[0]).Select(r => r.DiscNumber));
+    }
+
+    /// <summary>A set of two discs kept as an earlier CD Keeper did: together in the album's folder.</summary>
+    private async Task<string> TogetherAsync(uint seed, string title, string mbid)
+    {
+        store.Update(s => s.DiscFolderPattern = "");
+        first.Insert(Disc(seed, title, disc: 1, discs: 2, release: mbid));
+        await keeper.IdleAsync();
+        second.Insert(Disc(seed + 1, title, disc: 2, discs: 2, release: mbid));
+        await keeper.IdleAsync();
+        store.Update(s => s.DiscFolderPattern = "Disk {disc}");
+        var folder = Assert.Single(library.All.Select(r => r.Folder).Distinct());
+        Assert.Equal(["1-01", "1-02", "2-01", "2-02"], Directory.GetFiles(folder, "*.flac").Select(f => Path.GetFileName(f)[..4]).Order());
+        return folder;
+    }
+
+    [Fact]
+    public async Task A_set_kept_together_is_put_in_folders_of_its_discs_with_nothing_in_the_songs_changed()
+    {
+        var album = await TogetherAsync(70, "Old Set", "22222222-0000-4000-8000-000000001100");
+        var before = library.All.OrderBy(r => r.DiscNumber).SelectMany(r => r.Files).Select(File.ReadAllBytes).ToList();
+        Assert.Equal(2, await keeper.ArrangeAsync());
+
+        var after = library.All.OrderBy(r => r.DiscNumber).ToList();
+        Assert.Equal([Path.Combine(album, "Disk 1"), Path.Combine(album, "Disk 2")], after.Select(r => r.Folder));
+        Assert.Equal(["01 Old Set One.flac", "02 Old Set Two.flac"], after[1].Files.Select(Path.GetFileName));
+        Assert.Equal(before, after.SelectMany(r => r.Files).Select(File.ReadAllBytes));
+        foreach (var record in after)
+        {
+            Assert.Contains("FILE \"01 Old Set One.flac\" WAVE", File.ReadAllText(Directory.GetFiles(record.Folder, "*.cue").Single()));
+            Assert.Single(Directory.GetFiles(record.Folder, "*.log"));
+            Assert.True(File.Exists(Path.Combine(record.Folder, "cover.jpg")));
+        }
+        Assert.Empty(Directory.GetFiles(album));
+        Assert.Equal(0, await keeper.ArrangeAsync());
+    }
+
+    [Fact]
+    public async Task A_song_in_use_leaves_its_disc_whole_where_it_was_until_next_time()
+    {
+        var album = await TogetherAsync(72, "Played Set", "22222222-0000-4000-8000-000000001200");
+        var one = library.All.Single(r => r.DiscNumber == 1);
+        using (File.Open(one.Files[1], FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Equal(1, await keeper.ArrangeAsync());
+        Assert.Same(one, library.All.Single(r => r.DiscNumber == 1));
+        Assert.All(one.Files, f => Assert.True(File.Exists(f), f));
+        Assert.False(Directory.Exists(Path.Combine(album, "Disk 1")));
+        Assert.Equal(1, await keeper.ArrangeAsync());
+        Assert.Equal(Path.Combine(album, "Disk 1"), library.All.Single(r => r.DiscNumber == 1).Folder);
+        Assert.Empty(Directory.GetFiles(album));
+    }
+
+    [Fact]
+    public async Task A_set_whose_folder_the_owner_has_renamed_is_left_there()
+    {
+        var album = await TogetherAsync(74, "Moved Set", "22222222-0000-4000-8000-000000001300");
+        var theirs = album + " - mine";
+        Directory.Move(album, theirs);
+        foreach (var record in library.All)
+        {
+            record.Folder = theirs;
+            record.Files = [.. record.Files.Select(f => Path.Combine(theirs, Path.GetFileName(f)))];
+        }
+        Assert.Equal(0, await keeper.ArrangeAsync());
+        Assert.Equal(4, Directory.GetFiles(theirs, "*.flac").Length);
+    }
+
+    [Fact]
+    public async Task A_removed_disc_takes_only_its_own_files_and_is_read_again_when_put_in_again()
+    {
+        var album = await TogetherAsync(76, "Unwanted Set", "22222222-0000-4000-8000-000000001400");
+        File.WriteAllText(Path.Combine(album, "notes.txt"), "the owner's own");
+        var one = library.All.Single(r => r.DiscNumber == 1);
+        var two = library.All.Single(r => r.DiscNumber == 2);
+        var binned = new List<string>();
+        void Bin(IReadOnlyList<string> files)
+        {
+            binned.AddRange(files.Select(f => Path.GetFileName(f)));
+            foreach (var file in files) File.Delete(file);
+        }
+
+        // The other disc's songs, cue sheet, log and cover stay.
+        await keeper.RemoveAsync(one, Bin, TestContext.Current.CancellationToken);
+        Assert.Equal(["1-01 Unwanted Set One.flac", "1-02 Unwanted Set Two.flac", "Unwanted Set (disc 1).cue", "Unwanted Set (disc 1).log"], binned.Order());
+        Assert.Same(two, Assert.Single(library.All));
+        Assert.All(two.Files, f => Assert.True(File.Exists(f), f));
+        Assert.True(File.Exists(Path.Combine(album, "cover.jpg")));
+        Assert.DoesNotContain(keeper.Jobs, j => j.Disc?.DiscId == one.DiscId);
+
+        // The last one takes the cover as well, and nothing that isn't CD Keeper's.
+        await keeper.RemoveAsync(two, Bin, TestContext.Current.CancellationToken);
+        Assert.Contains("cover.jpg", binned);
+        Assert.Empty(library.All);
+        Assert.Equal(["notes.txt"], Directory.GetFiles(album).Select(Path.GetFileName));
+
+        first.Insert(Disc(76, "Unwanted Set", disc: 1, discs: 2, release: "22222222-0000-4000-8000-000000001400"));
+        await keeper.IdleAsync();
+        Assert.Equal(Stage.Done, keeper.Jobs[0].Stage);
+        Assert.Equal(Path.Combine(album, "Disk 1"), Assert.Single(library.All).Folder);
+    }
+
+    [Fact]
+    public async Task Removing_can_keep_the_files_and_a_disc_whose_files_wont_go_stays_listed()
+    {
+        first.Insert(Disc(78, "Kept Files"));
+        await keeper.IdleAsync();
+        var record = Assert.Single(library.All);
+        await Assert.ThrowsAsync<IOException>(() => keeper.RemoveAsync(record, _ => { }, TestContext.Current.CancellationToken));
+        Assert.Same(record, Assert.Single(library.All));
+        await keeper.RemoveAsync(record, null, TestContext.Current.CancellationToken);
+        Assert.Empty(library.All);
+        Assert.All(record.Files, f => Assert.True(File.Exists(f), f));
+        // Gone from the list already: asked for twice, it says so.
+        await Assert.ThrowsAsync<IOException>(() => keeper.RemoveAsync(record, null, TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task Removing_an_album_leaves_no_empty_folders()
+    {
+        first.Insert(Disc(79, "Gone Album"));
+        await keeper.IdleAsync();
+        var record = Assert.Single(library.All);
+        await keeper.RemoveAsync(record, files => { foreach (var file in files) File.Delete(file); }, TestContext.Current.CancellationToken);
+        Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, "Ada Band")));
+        Assert.True(Directory.Exists(store.Settings.MusicFolder));
     }
 
     /// <summary>music-id's answer with the releases of several answers in one, in this order.</summary>
@@ -433,8 +563,9 @@ public sealed class KeeperTests : IDisposable
         first.Insert(discs[1]);
         await keeper.IdleAsync();
         Assert.Equal([1, 2, 3], library.DiscsOf(Set));
-        var album = Assert.Single(library.All.Select(r => r.Folder).Distinct());
-        Assert.Equal(6, Directory.GetFiles(album, "*.flac").Length);
+        Assert.Equal(["Disk 1", "Disk 2", "Disk 3"], library.All.OrderBy(r => r.DiscNumber).Select(r => Path.GetFileName(r.Folder)));
+        var album = Assert.Single(library.All.Select(r => Path.GetDirectoryName(r.Folder)!).Distinct());
+        Assert.Equal(6, Directory.GetFiles(album, "*.flac", SearchOption.AllDirectories).Length);
         Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, "Ada Band", "Volume 1 (1997)")));
     }
 
@@ -610,15 +741,16 @@ public sealed class KeeperTests : IDisposable
         await keeper.IdleAsync();
         var albumFolder = library.All.Single(r => r.Standing == DiscStanding.Kept).Folder;
         var firstFiles = Directory.GetFiles(albumFolder).Order().ToList();
+        Assert.Equal("Disk 1", Path.GetFileName(albumFolder));
 
         releases[DiscIds.MusicBrainz(two.Layout)] = Release("Pair Album", Mbid, 2, 2);
         Assert.Equal(1, await keeper.RecheckAsync());
         var later = library.All.Single(r => r.DiscNumber == 2);
-        Assert.Equal(albumFolder, later.Folder);
-        Assert.Equal(["2-01 Pair Album One.flac", "2-02 Pair Album Two.flac"], later.Files.Select(Path.GetFileName));
+        Assert.Equal(Path.Combine(Path.GetDirectoryName(albumFolder)!, "Disk 2"), later.Folder);
+        Assert.Equal(["01 Pair Album One.flac", "02 Pair Album Two.flac"], later.Files.Select(Path.GetFileName));
         Assert.All(firstFiles, f => Assert.True(File.Exists(f), f));
-        Assert.Equal(2, Directory.GetFiles(albumFolder, "*.cue").Length);
-        Assert.Equal(2, Directory.GetFiles(albumFolder, "*.log").Length);
+        Assert.Single(Directory.GetFiles(later.Folder, "*.cue"));
+        Assert.Single(Directory.GetFiles(later.Folder, "*.log"));
         Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, "Unknown artist")));
     }
 
@@ -662,7 +794,7 @@ public sealed class KeeperTests : IDisposable
         Assert.NotEqual(discTwo.Folder, moved.Folder);
         Assert.All(discTwo.Files, f => Assert.True(File.Exists(f), f));
         Assert.Single(Directory.GetFiles(discTwo.Folder, "*.cue"));
-        Assert.Contains("2-01 Split Album One.flac", File.ReadAllText(Directory.GetFiles(discTwo.Folder, "*.cue").Single()));
+        Assert.Contains("01 Split Album One.flac", File.ReadAllText(Directory.GetFiles(discTwo.Folder, "*.cue").Single()));
         Assert.True(File.Exists(Path.Combine(discTwo.Folder, "cover.jpg")));
         Assert.Equal(["01 Track 1.flac", "02 Track 2.flac"], moved.Files.Select(Path.GetFileName));
         // The album typed has no cover of its own: it takes the one the disc had.

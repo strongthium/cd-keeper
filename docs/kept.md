@@ -10,7 +10,8 @@ Every album CD Keeper has kept, newest first, from every time it has run, with h
 
 ![The Kept page](kept.png)
 
-Under the title, how many discs are kept and in which music folder. Each disc of an album is a line of its own:
+Under the title, how many discs are kept and in which music folder. Each disc of an album is a line of its own, the
+discs of a set one after the other:
 
 | | |
 |---|---|
@@ -20,7 +21,8 @@ Under the title, how many discs are kept and in which music folder. Each disc of
 | The next line | what's published of it: when and where it came out, its label and catalog number, its barcode, its format, and the year the album first came out when that's another |
 | How it was checked | see below |
 | **Change the album…** | opens [Which album is this?](which-album-is-this.md), to tag the disc as another release (another country's pressing, a reissue) or with details of your own, without the disc |
-| **Open folder** | opens the album's folder in Explorer, when it's there |
+| **Open folder** | opens the disc's folder in Explorer, when it's there |
+| The bin | removes the disc: see [Removing a disc](#removing-a-disc) |
 
 **Add all details and art to … discs** is there when some discs were tagged before CD Keeper kept everything that's
 published: it adds the rest of the details, and the album's other art, to their files. The music isn't touched, the discs
@@ -41,6 +43,25 @@ A disc that couldn't be checked as good is listed in [Needs tags](needs-tags.md)
 
 Putting a kept disc in again doesn't read it again: it's known by its disc ID, said to be *Already kept*, and ejected.
 If its files have gone since (its folder deleted, say), it's read and kept again.
+
+## Removing a disc
+
+The bin beside a disc, here or on [Needs tags](needs-tags.md), asks first:
+
+![Removing a disc](remove.png)
+
+| | |
+|---|---|
+| **The other disc of it too** | for a set, the rest of it goes with it |
+| **Move to the Recycle Bin** | the disc's songs, its cue sheet and log, and its cover go to Windows' Recycle Bin, where they can be put back from, and the disc is taken off the list |
+| **Delete for good** | in its place when the Recycle Bin of the music folder's drive is switched off, hasn't the room, or isn't there (a network drive's): the files can't be put back |
+| **Keep the files** | only takes the disc off the list: its files stay where they are |
+| **Cancel** | leaves everything as it was |
+
+Only the disc's own files go: another disc's, and anything else you've put in the folder, stay. The folder goes too once
+it's empty. If a song is in use, nothing goes, and the window says so.
+
+A disc removed is backed up again when it's put in again.
 
 ← [Queue](queue.md) · [Contents](README.md) · [Needs tags](needs-tags.md) →
 
