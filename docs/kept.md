@@ -6,12 +6,12 @@
 
 # Kept
 
-Every album CD Keeper has kept, newest first, from every time it has run, with how each disc was checked.
+The discs CD Keeper has kept, the most recent at the top, with how each was checked. The 20 most recent are listed;
+[Settings](settings.md#the-window-and-the-tray) has how many, and can list every one.
 
 ![The Kept page](kept.png)
 
-Under the title, how many discs are kept and in which music folder. Each disc of an album is a line of its own, the
-discs of a set one after the other:
+Under the title, how many discs are kept in all, and in which music folder. Each disc of an album is a line of its own:
 
 | | |
 |---|---|

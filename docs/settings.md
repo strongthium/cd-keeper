@@ -82,6 +82,7 @@ Each drive's settings are kept by its model and serial number, so a USB drive ke
 
 | | |
 |---|---|
+| **List the most recent … discs on the Kept and Queue pages** | 20 to begin with; 0 lists every one. A long list is loaded as it's scrolled. This only changes what's listed: older discs are still kept, and still known when they're put in again. [Needs tags](needs-tags.md) always lists every disc waiting |
 | **Keep backing up discs in the tray when the window is closed** | on to begin with. Off, closing the window quits CD Keeper. See [The tray](tray.md) |
 | **Say so in a notice when a disc is kept, or needs a hand** | a notice from the tray, while the window isn't the one in front |
 | **Play a sound then too** | Windows' own sounds, window or not |

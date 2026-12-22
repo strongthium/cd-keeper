@@ -123,6 +123,7 @@ public sealed partial class SettingsPage : UserControl
         LimitBox.Text = S.DiscTimeLimitMinutes.ToString(CultureInfo.CurrentCulture);
         CtdbBox.IsChecked = S.CheckCtdb;
         AccurateRipBox.IsChecked = S.CheckAccurateRip;
+        LengthBox.Text = S.ListLength.ToString(CultureInfo.CurrentCulture);
         CoverBox.Text = S.CoverSize.ToString(CultureInfo.CurrentCulture);
         CountriesBox.Text = string.Join(", ", S.PreferredCountries);
         TrayBox.IsChecked = S.CloseToTray;
@@ -214,6 +215,7 @@ public sealed partial class SettingsPage : UserControl
         S.DiscFilePattern = Kept(DiscPatternBox.Text, S.DiscFilePattern);
         if (int.TryParse(LimitBox.Text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var minutes) && minutes is >= 1 and <= 240) S.DiscTimeLimitMinutes = minutes;
         if (int.TryParse(CoverBox.Text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var size) && size is >= 200 and <= 4000) S.CoverSize = size;
+        if (int.TryParse(LengthBox.Text, NumberStyles.Integer, CultureInfo.CurrentCulture, out var most) && most is >= 0 and <= 100_000) S.ListLength = most;
         S.PreferredCountries = [.. CountriesBox.Text.Split([',', ' ', ';'], StringSplitOptions.RemoveEmptyEntries)
             .Select(code => code.ToUpperInvariant()).Where(code => code.Length == 2 && code.All(char.IsAsciiLetter)).Distinct()];
         Save();

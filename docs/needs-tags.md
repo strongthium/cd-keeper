@@ -7,7 +7,8 @@
 # Needs tags
 
 The discs that wait for something: those music-id didn't know when they were kept, and those to be read again. Every
-one of them is kept already, its files in the music folder; nothing here holds up the next disc.
+one of them is kept already, its files in the music folder; nothing here holds up the next disc. The most recent is at
+the top, and every one is listed, however many there are.
 
 ![Needs tags](needs-tags.png)
 

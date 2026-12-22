@@ -1,13 +1,18 @@
+using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using Strongthium.CdKeeper.Line;
+using Strongthium.CdKeeper.Tagging;
 
 namespace Strongthium.CdKeeper.App;
 
-/// <summary>A disc in one of the lists: a kept one has its record, to pick what it is.</summary>
-public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder, DiscRecord? Record = null, CoverSource? Cover = null, string Published = "")
+/// <summary>A disc in one of the lists: a kept one has its record, to pick what it is. Its cover and folder are only
+/// looked for on the disk when its line comes into sight.</summary>
+public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder, DiscRecord? Record = null, DiscRecord? Filed = null, AlbumTags? Expected = null, string Published = "")
 {
+    public CoverSource? Cover => Filed is null ? Covers.Of(Expected) : Covers.Of(Filed);
     public Visibility PublishedShown => Published.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility FolderShown => Folder is not null && Directory.Exists(Folder) ? Visibility.Visible : Visibility.Collapsed;
     public Visibility PickShown => Record is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -24,6 +29,7 @@ public enum ListKind { Queue, Kept, NeedsTags }
 public sealed partial class ListPage : UserControl
 {
     private readonly ListKind kind;
+    private readonly ObservableCollection<ListItem> shown = [];
 
     public ListPage(ListKind kind)
     {
@@ -38,34 +44,59 @@ public sealed partial class ListPage : UserControl
                 "Discs music-id didn't know are kept anyway and wait here, to be tagged when it knows them; and discs to be read again."),
         };
         AskButton.Visibility = kind == ListKind.NeedsTags && (App.Keeper is not null || Program.Sample) ? Visibility.Visible : Visibility.Collapsed;
-        if (App.Keeper is { } keeper) keeper.Changed += _ => Dispatcher.BeginInvoke(Show);
+        Items.ItemsSource = shown;
+        App.Store.Changed += (_, _) => Dispatcher.BeginInvoke(Show);
+        if (kind == ListKind.Queue && App.Keeper is { } keeper) keeper.Changed += _ => Dispatcher.BeginInvoke(Show);
         if (App.Library is { } library) library.Changed += (_, _) => Dispatcher.BeginInvoke(Show);
         Show();
     }
 
     private void Show()
     {
-        var items = kind switch
+        var most = App.Settings.ListLength;
+        var jobs = kind == ListKind.Queue ? App.Jobs.Where(j => j.Stage is not (Stage.Looking or Stage.NotAudio)).ToList() : [];
+        List<ListItem> items = kind switch
         {
-            ListKind.Queue => Queue(),
-            ListKind.Kept => Records(DiscStanding.Kept),
-            _ => [.. Records(DiscStanding.NeedsTags), .. Records(DiscStanding.ReadAgain)],
+            // One still on its way is always listed.
+            ListKind.Queue => [.. jobs.Where((j, n) => most <= 0 || n < most || !j.Finished).Select(Item)],
+            ListKind.Kept => Records(most, DiscStanding.Kept),
+            // Every one of these waits for something: none is left out.
+            _ => Records(0, DiscStanding.NeedsTags, DiscStanding.ReadAgain),
         };
-        Items.ItemsSource = items;
+        Put(items);
         var incomplete = kind == ListKind.Kept ? App.Keeper?.Incomplete ?? 0 : 0;
         CompleteButton.Visibility = incomplete > 0 ? Visibility.Visible : Visibility.Collapsed;
         CompleteText.Text = $"Add all details and art to {incomplete} disc{(incomplete == 1 ? "" : "s")}";
         Empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Summary.Text = kind switch
         {
-            ListKind.Queue => items.Count == 0 ? "" : $"{items.Count} discs since CD Keeper started.",
-            ListKind.Kept => items.Count == 0 ? "" : $"{items.Count} discs kept, in {App.Settings.MusicFolder}.",
+            ListKind.Queue => items.Count == 0 ? "" : Many(jobs.Count) + " since CD Keeper started." + Listed(items.Count, jobs.Count),
+            ListKind.Kept => items.Count == 0 ? "" : $"{Many(App.Library!.Count(DiscStanding.Kept))} kept, in {App.Settings.MusicFolder}." + Listed(items.Count, App.Library.Count(DiscStanding.Kept)),
             _ => items.Count == 0 ? "" : "Tagged as soon as music-id knows them: it's asked when CD Keeper starts, every six hours, and when you ask.",
         };
     }
 
-    private static List<ListItem> Queue() =>
-        [.. App.Jobs.Where(j => j.Stage is not (Stage.Looking or Stage.NotAudio)).Select(j => new ListItem(
+    private static string Many(int discs) => discs == 1 ? "1 disc" : $"{discs} discs";
+
+    private static string Listed(int listed, int all) => listed < all ? $" The {listed} most recent are listed; Settings can list more." : "";
+
+    /// <summary>Changes only the lines that are different, so the list stays where it's scrolled to.</summary>
+    private void Put(List<ListItem> items)
+    {
+        var staying = new HashSet<ListItem>(items);
+        for (var i = shown.Count - 1; i >= 0; i--)
+            if (!staying.Contains(shown[i])) shown.RemoveAt(i);
+        for (var i = 0; i < items.Count; i++)
+        {
+            if (i < shown.Count && shown[i] == items[i]) continue;
+            var at = shown.IndexOf(items[i]);
+            if (at > i) shown.Move(at, i);
+            else shown.Insert(i, items[i]);
+        }
+        while (shown.Count > items.Count) shown.RemoveAt(shown.Count - 1);
+    }
+
+    private static ListItem Item(DiscJob j) => new(
             j.Stage switch { Stage.Done when j.Record is { Standing: DiscStanding.ReadAgain } => "\uE7BA", Stage.Done when j.Record is { Standing: DiscStanding.NeedsTags } => "\uE8EC", Stage.Done => "\uE73E", Stage.Failed => "\uE783", Stage.AlreadyKept => "\uE946", _ => "\uE823" },
             j.Title.Length > 0 ? j.Title : "An audio CD",
             $"{(j.Artist.Length > 0 ? j.Artist + " · " : "")}" + (j.Record is { DiscTotal: > 1 } r ? $"disc {r.DiscNumber} of {r.DiscTotal} · " : "") + $"{j.Drive.Letter} · {j.Started:HH:mm}",
@@ -79,20 +110,20 @@ public sealed partial class ListPage : UserControl
             },
             j.Record?.Folder,
             null,
-            j.Record is null ? Covers.Of(j.Expected) : Covers.Of(j.Record),
-            j.Record?.Published ?? (j.Expected is { Identified: true } expected ? expected.Published : "")))];
+            j.Record,
+            j.Expected,
+            j.Record?.Published ?? (j.Expected is { Identified: true } expected ? expected.Published : ""));
 
-    private static List<ListItem> Records(DiscStanding standing) =>
-        App.Library is not { } library ? [] : [.. library.All.Where(r => r.Standing == standing)
-            // The discs of a set together, in order, where the newest of them goes.
-            .GroupBy(r => r.Set).OrderByDescending(s => s.Max(r => r.When)).SelectMany(s => s.OrderBy(r => r.DiscNumber)).Select(r => new ListItem(
-            standing switch { DiscStanding.Kept => "\uE73E", DiscStanding.NeedsTags => "\uE8EC", _ => "\uE7BA" },
+    private static List<ListItem> Records(int most, params DiscStanding[] standings) =>
+        App.Library is not { } library ? [] : [.. library.Recent(most, standings).Select(r => new ListItem(
+            r.Standing switch { DiscStanding.Kept => "\uE73E", DiscStanding.NeedsTags => "\uE8EC", _ => "\uE7BA" },
             r.Title,
             $"{r.Artist}" + (r.DiscTotal > 1 ? $" · disc {r.DiscNumber} of {r.DiscTotal}" : "") + $" · {r.When:yyyy-MM-dd HH:mm}",
             r.Result,
             r.Folder,
             r,
-            Covers.Of(r),
+            r,
+            null,
             r.Published))];
 
     private async void Ask_Click(object sender, RoutedEventArgs e)
@@ -136,14 +167,17 @@ public sealed partial class ListPage : UserControl
     private void Pick_Click(object sender, RoutedEventArgs e)
     {
         if (sender is FrameworkElement { DataContext: ListItem { Record: { } record } } && Window.GetWindow(this) is { } window && PickWindow.Open(window, record))
-            Summary.Text = "Tagged. It's on the Kept page" + (record.Standing == DiscStanding.ReadAgain ? ", once it's read again." : ".");
+            Say("Tagged. It's on the Kept page" + (record.Standing == DiscStanding.ReadAgain ? ", once it's read again." : "."));
     }
+
+    /// <summary>Says what was done, once the list has been shown again for it, which says how many there are.</summary>
+    private void Say(string done) => Dispatcher.BeginInvoke(DispatcherPriority.Background, () => Summary.Text = done);
 
     private void Remove_Click(object sender, RoutedEventArgs e)
     {
         if (sender is not FrameworkElement { DataContext: ListItem { Record: { } record } } || Window.GetWindow(this) is not { } window) return;
         var removed = RemoveWindow.Ask(window, record);
-        if (removed > 0) Summary.Text = removed == 1 ? $"Removed {record.Title}." : $"Removed {removed} discs of {record.Title}.";
+        if (removed > 0) Say(removed == 1 ? $"Removed {record.Title}." : $"Removed {removed} discs of {record.Title}.");
     }
 
     private void Open_Click(object sender, RoutedEventArgs e)

@@ -38,36 +38,48 @@
       <TextBlock x:Name="EmptyDetail" Style="{StaticResource Caption}" FontSize="13" TextAlignment="Center" />
     </StackPanel>
 
-    <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
-      <ItemsControl x:Name="Items" Margin="0,0,0,24">
-        <ItemsControl.ItemTemplate>
-          <DataTemplate DataType="{x:Type local:ListItem}">
-            <Border Style="{StaticResource Card}" Margin="0,0,0,10" Padding="18,14">
-              <DockPanel>
-                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="9,6" ToolTip="Remove…" AutomationProperties.Name="Remove"
-                        Visibility="{Binding PickShown}" Click="Remove_Click">
-                  <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="16" />
-                </Button>
-                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="12,6" Content="Open folder"
-                        Visibility="{Binding FolderShown}" Click="Open_Click" />
-                <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Padding="12,6" Content="{Binding PickText}"
-                        Visibility="{Binding PickShown}" Click="Pick_Click" />
-                <local:CoverView Cover="{Binding Cover}" Width="84" Height="84" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,16,0" />
-                <StackPanel>
-                  <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding Published}" Style="{StaticResource Caption}" Margin="0,2,0,0" Visibility="{Binding PublishedShown}" />
-                  <DockPanel Margin="0,4,0,0">
-                    <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="13" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,7,0"
-                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
-                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" />
-                  </DockPanel>
-                </StackPanel>
-              </DockPanel>
-            </Border>
-          </DataTemplate>
-        </ItemsControl.ItemTemplate>
-      </ItemsControl>
-    </ScrollViewer>
+    <!-- Only the lines in sight, and a page either way, are made and have their covers read: the rest as they're scrolled to. -->
+    <ItemsControl x:Name="Items" Grid.Row="1" VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                  VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.CacheLength="1" VirtualizingPanel.CacheLengthUnit="Page">
+      <ItemsControl.Template>
+        <ControlTemplate TargetType="ItemsControl">
+          <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" Focusable="False">
+            <ItemsPresenter />
+          </ScrollViewer>
+        </ControlTemplate>
+      </ItemsControl.Template>
+      <ItemsControl.ItemsPanel>
+        <ItemsPanelTemplate>
+          <VirtualizingStackPanel />
+        </ItemsPanelTemplate>
+      </ItemsControl.ItemsPanel>
+      <ItemsControl.ItemTemplate>
+        <DataTemplate DataType="{x:Type local:ListItem}">
+          <Border Style="{StaticResource Card}" Margin="0,0,0,10" Padding="18,14">
+            <DockPanel>
+              <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="9,6" ToolTip="Remove…" AutomationProperties.Name="Remove"
+                      Visibility="{Binding PickShown}" Click="Remove_Click">
+                <TextBlock Text="&#xE74D;" Style="{StaticResource Icon}" FontSize="16" />
+              </Button>
+              <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="8,0,0,0" Padding="12,6" Content="Open folder"
+                      Visibility="{Binding FolderShown}" Click="Open_Click" />
+              <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Padding="12,6" Content="{Binding PickText}"
+                      Visibility="{Binding PickShown}" Click="Pick_Click" />
+              <local:CoverView Cover="{Binding Cover}" Width="84" Height="84" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,16,0" />
+              <StackPanel>
+                <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
+                <TextBlock Text="{Binding Published}" Style="{StaticResource Caption}" Margin="0,2,0,0" Visibility="{Binding PublishedShown}" />
+                <DockPanel Margin="0,4,0,0">
+                  <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="13" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,7,0"
+                             Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                  <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" />
+                </DockPanel>
+              </StackPanel>
+            </DockPanel>
+          </Border>
+        </DataTemplate>
+      </ItemsControl.ItemTemplate>
+    </ItemsControl>
   </Grid>
 </UserControl>

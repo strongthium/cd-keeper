@@ -523,6 +523,23 @@ public sealed class KeeperTests : IDisposable
     }
 
     [Fact]
+    public void The_most_recent_discs_are_listed_first_and_only_so_many_of_them()
+    {
+        var start = new DateTimeOffset(2026, 12, 1, 12, 0, 0, TimeSpan.Zero);
+        DiscRecord Record(int minute, DiscStanding standing) => new() { DiscId = $"disc-{minute}", When = start.AddMinutes(minute), Standing = standing, Title = $"Album {minute}" };
+        // Not in the order they were kept, as when one is tagged again.
+        var kept = Enumerable.Range(0, 30).Select(n => Record(n * 7 % 30, n * 7 % 30 % 10 == 3 ? DiscStanding.NeedsTags : DiscStanding.Kept)).ToList();
+        var own = new Library(null, kept);
+        Assert.Equal(27, own.Count(DiscStanding.Kept));
+        Assert.Equal(["Album 29", "Album 28", "Album 27", "Album 26", "Album 25", "Album 24", "Album 22"], own.Recent(7, DiscStanding.Kept).Select(r => r.Title));
+        var all = own.Recent(0, DiscStanding.Kept, DiscStanding.NeedsTags);
+        Assert.Equal(30, all.Count);
+        Assert.Equal(all.OrderByDescending(r => r.When), all);
+        Assert.Equal(27, own.Recent(500, DiscStanding.Kept).Count);
+        Assert.Equal(20, new Settings().ListLength);
+    }
+
+    [Fact]
     public async Task Removing_an_album_leaves_no_empty_folders()
     {
         first.Insert(Disc(79, "Gone Album"));

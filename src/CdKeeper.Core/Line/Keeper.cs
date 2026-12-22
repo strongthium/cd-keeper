@@ -29,6 +29,8 @@ public sealed class DiscJob(ICdDrive drive)
     public ICdDrive Drive { get; } = drive;
     public DateTimeOffset Started { get; private init; } = DateTimeOffset.Now;
     public Stage Stage { get; internal set; } = Stage.Looking;
+    /// <summary>Nothing more is to be done with it: kept, or not.</summary>
+    public bool Finished => Stage is Stage.Done or Stage.AlreadyKept or Stage.NotAudio or Stage.Failed;
     /// <summary>How far the stage has got, from 0 to 1, when it can say.</summary>
     public double? Done { get; internal set; }
     /// <summary>How fast the drive is reading, as times a CD's playing speed.</summary>

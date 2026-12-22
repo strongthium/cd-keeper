@@ -82,6 +82,8 @@ public sealed class Settings
 
     // ---- The window ----
 
+    /// <summary>How many discs the Kept and Queue pages list, the most recent; 0 for all of them.</summary>
+    public int ListLength { get; set; } = 20;
     /// <summary>Closing the window leaves CD Keeper working in the tray; Quit is in its icon's menu.</summary>
     public bool CloseToTray { get; set; } = true;
     /// <summary>A notice from the tray when a disc is kept, or needs a hand, while the window isn't in front.</summary>

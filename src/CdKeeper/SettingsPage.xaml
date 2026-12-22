@@ -179,6 +179,12 @@
       <Border Style="{StaticResource Card}" Margin="0,0,0,12">
         <StackPanel>
           <TextBlock Text="The window and the tray" Style="{StaticResource Heading}" Margin="0,0,0,10" />
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="List the most recent" VerticalAlignment="Center" />
+            <TextBox x:Name="LengthBox" Width="70" Margin="10,0" LostFocus="Text_LostFocus" AutomationProperties.Name="How many discs to list" />
+            <TextBlock Text="discs on the Kept and Queue pages" VerticalAlignment="Center" />
+          </StackPanel>
+          <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,12" Text="0 lists all of them. Older ones are still kept, and still known when they're put in again." />
           <CheckBox x:Name="TrayBox" Content="Keep backing up discs in the tray when the window is closed" Click="Check_Click" />
           <TextBlock Style="{StaticResource Caption}" Margin="26,2,0,0" Text="Quit is in the tray icon's menu." />
           <CheckBox x:Name="NotifyBox" Content="Say so in a notice when a disc is kept, or needs a hand" Margin="0,8,0,0" Click="Check_Click" />

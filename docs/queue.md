@@ -7,7 +7,8 @@
 # Queue
 
 The discs since CD Keeper started, newest first: those being read, those read and waiting to be written, those being
-written, and those done. It's emptied when CD Keeper quits; the albums kept stay on the [Kept](kept.md) page.
+written, and those done. At most 20 are listed, or as many as [Settings](settings.md#the-window-and-the-tray)
+says, and every one that isn't done yet. It's emptied when CD Keeper quits; the albums kept stay on the [Kept](kept.md) page.
 
 ![The Queue](queue.png)
 

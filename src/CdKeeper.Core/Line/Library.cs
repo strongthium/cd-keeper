@@ -127,6 +127,21 @@ public sealed class Library
         }
     }
 
+    /// <summary>The discs of these standings, the most recently kept first: at most so many of them (0: all).</summary>
+    public List<DiscRecord> Recent(int most, params DiscStanding[] standings)
+    {
+        lock (gate)
+        {
+            var recent = records.Where(r => standings.Contains(r.Standing)).OrderByDescending(r => r.When);
+            return [.. most > 0 ? recent.Take(most) : recent];
+        }
+    }
+
+    public int Count(DiscStanding standing)
+    {
+        lock (gate) return records.Count(r => r.Standing == standing);
+    }
+
     /// <summary>The discs kept of the same album as this one, itself among them, in order.</summary>
     public List<DiscRecord> SetOf(DiscRecord record)
     {
