@@ -14,11 +14,17 @@ Under the title, how many discs are kept and in which music folder. Each disc of
 
 | | |
 |---|---|
+| The cover | the album's, or a plain disc when it has none |
 | The title | the album's |
 | Under it | the album artist, *disc 1 of 2* for a disc of an album of more than one, and when it was kept |
+| The next line | what's published of it: when and where it came out, its label and catalog number, its barcode, its format, and the year the album first came out when that's another |
 | How it was checked | see below |
 | **Change the album…** | opens [Which album is this?](which-album-is-this.md), to tag the disc as another release (another country's pressing, a reissue) or with details of your own, without the disc |
 | **Open folder** | opens the album's folder in Explorer, when it's there |
+
+**Add all details and art to … discs** is there when some discs were tagged before CD Keeper kept everything that's
+published: it adds the rest of the details, and the album's other art, to their files. The music isn't touched, the discs
+aren't needed, and each stays the album it is.
 
 How a disc was checked:
 
@@ -26,6 +32,8 @@ How a disc was checked:
 |---|---|
 | *Every track matches CTDB (24).* | every track's checksum is the same as in CTDB, the CUETools database, which has the checksums of other people's copies of the disc. The number is how many copies agree, of the track with the fewest |
 | *Read twice, the same.* | CTDB doesn't have the disc, or wasn't asked: every sector was read twice and compared, and was the same both times (or was read again until it was) |
+| *1 of them repaired.* | after the first: a track that a scratch had damaged was put right with CTDB's repair data, and then matched: see [Putting a damaged disc right](how-a-disc-is-kept.md#putting-a-damaged-disc-right) |
+| *Tagged again, as disc 2 of the set it was kept with.* | after any of these: it was tagged as the same disc sold on its own, until another disc of its set was kept |
 | *Tagged later, from music-id.* | after any of these: music-id didn't know the disc when it was kept, and has been asked again since |
 | *Tagged by hand.* | after any of these: tagged with [Which album is this?](which-album-is-this.md) |
 

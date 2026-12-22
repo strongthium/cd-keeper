@@ -68,6 +68,48 @@ public sealed class PickingTests
         Assert.Equal([9000, null], two[1].Lengths);
     }
 
+    [Theory]
+    [InlineData("1. Early Light\n2. Harbour Road\n", "Early Light|Harbour Road")]
+    [InlineData("01 - Early Light 3:45\r\n02 - Harbour Road (4:01)\r\n\r\n", "Early Light|Harbour Road")]
+    [InlineData("1\tEarly Light\t3:45\n2\tHarbour Road\t1:04:01", "Early Light|Harbour Road")]
+    [InlineData("Track 1: “Early Light”\nTrack 2: Harbour Road – 3:45", "Early Light|Harbour Road")]
+    [InlineData("99 Luftballons\n10:15 Saturday Night\n1-2-3\n7", "99 Luftballons|10:15 Saturday Night|1-2-3|7")]
+    [InlineData("  \n", "")]
+    public void Pasted_songs_lose_their_numbers_and_lengths_but_not_those_in_their_names(string text, string names) =>
+        Assert.Equal(names, string.Join("|", SongNames.Parse(text)));
+
+    [Fact]
+    public void What_is_typed_over_a_release_leaves_the_rest_published_of_it()
+    {
+        var artists = new[] { new Credit("Ada Band", "", "Band, Ada", "33333333-0000-4000-8000-000000000001") };
+        var release = new AlbumTags
+        {
+            Title = "First Album", Artists = artists, Date = "1997-03-17", Barcode = "5012345678924", ReleaseMbid = "22222222-0000-4000-8000-000000000100",
+            Tracks = [new TrackTags(1, "Oen", artists, "GBAAA9700001"), new TrackTags(2, "Two", artists)],
+        };
+        var disc = new DiscInfo(FakeDisc.OfLengths(20, 15).Layout, null, null, new Dictionary<int, string>());
+        var edited = ReleaseTags.Edited(release, ReleaseTags.Typed(disc, "First Album", "Ada Band", "1997", [("One", ""), ("Two", "Cy Trio")]));
+        Assert.Equal(("1997-03-17", "5012345678924", release.ReleaseMbid), (edited.Date, edited.Barcode, edited.ReleaseMbid));
+        Assert.Equal(("One", "GBAAA9700001"), (edited.Tracks[0].Title, edited.Tracks[0].Isrc));
+        Assert.Same(artists, edited.Artists);
+        Assert.Same(artists, edited.Tracks[0].Artists);
+        Assert.Equal("Cy Trio", edited.Tracks[1].Artist);
+    }
+
+    [Fact]
+    public void A_search_in_one_box_is_parted_into_an_album_and_an_artist_each_way()
+    {
+        Assert.Equal([(null, "First Album")], MusicIdClient.Ways(" First  Album ").Take(1));
+        Assert.Contains(("Ada Band", "First Album"), MusicIdClient.Ways("First Album - Ada Band"));
+        Assert.Contains(("Ada Band", "First Album"), MusicIdClient.Ways("Ada Band - First Album"));
+        Assert.Contains(("Ada Band", "First Album"), MusicIdClient.Ways("first album by Ada Band".Replace("first album", "First Album")));
+        Assert.Equal(("Ada Band", "First Album"), MusicIdClient.Ways("First Album Ada Band")[1]);
+        Assert.Equal(("First Album", "Ada Band"), MusicIdClient.Ways("First Album Ada Band")[2]);
+        Assert.Empty(MusicIdClient.Ways("  "));
+        // A long one isn't asked every way.
+        Assert.Single(MusicIdClient.Ways("a b c d e f g h i j k"));
+    }
+
     [Fact]
     public void A_disc_of_a_release_fits_the_disc_in_hand_only_with_as_many_tracks_and_closer_the_nearer_their_lengths()
     {

@@ -24,12 +24,12 @@ Under it, how it was checked, then *music-id doesn't know it yet: tagged from th
 music-id couldn't be asked.
 
 It's tagged by itself as soon as music-id knows it: music-id is asked again about every disc here when CD Keeper
-starts, every six hours while it runs, and when **Ask music-id again** is pressed. A disc it knows now is tagged again
-in place, its files and folder named anew, and moves to [Kept](kept.md). **Ask music-id again** says how many it
-tagged, or *music-id doesn't know any of these yet.*
+starts, every six hours while it runs, and when **Check and ask again** is pressed. A disc it knows now is tagged again
+in place, its files and folder named anew, and moves to [Kept](kept.md). **Check and ask again** says how many it
+tagged, or *music-id doesn't know any more of these yet.*
 
-**Choose the album…** finds it in music-id yourself, by its name or a MusicBrainz address, or tags it with details you
-type: see [Which album is this?](which-album-is-this.md). A disc tagged by hand isn't asked about again.
+**Choose the album…** finds it in music-id yourself, by its name or a MusicBrainz address, or takes the names of its
+songs and a cover from you: see [Which album is this?](which-album-is-this.md). A disc tagged by hand isn't asked about again.
 
 ## Discs to read again
 
@@ -37,8 +37,11 @@ With a warning sign beside them, and why:
 
 | | |
 |---|---|
-| *2 tracks don't match CTDB: read it again.* | those tracks' checksums aren't CTDB's, even read a second time: a scratch, most likely, or a pressing that's different in places |
+| *2 tracks don't match CTDB: read it again.* | those tracks' checksums aren't CTDB's, even after reading them again slowly and trying CTDB's repair data: a scratch, most likely |
 | *12 sectors never read the same twice: read it again.* | those sectors gave a different answer each time they were read, until the time for reading again ran out (10 minutes, in [Settings](settings.md)) |
+
+Their files are checked against CTDB again when CD Keeper starts, once a week, and with **Check and ask again**: CTDB
+may have come to have more copies of them. One that matches moves to [Kept](kept.md) without its disc.
 
 Such a disc is kept all the same, as well as it could be read, with its tags. Clean the disc, put it in again, and it's
 read again from the start; or try it in another drive. Once it reads as good, it moves to [Kept](kept.md).

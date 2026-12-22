@@ -54,7 +54,12 @@ public static class ReleaseTags
                 recording.ValueKind == JsonValueKind.Object && recording.TryGetProperty("isrcs", out var isrcs) && isrcs.GetArrayLength() > 0 ? isrcs[0].GetString() : null,
                 recording.ValueKind == JsonValueKind.Object ? Text(recording, "mbid") : null,
                 Text(t, "mbid"),
-                recording.ValueKind == JsonValueKind.Object ? Genres(recording) : []));
+                recording.ValueKind == JsonValueKind.Object ? Genres(recording) : [])
+            {
+                Length = t.TryGetProperty("length", out var length) && length.ValueKind == JsonValueKind.Number ? length.GetInt32() : null,
+                Isrcs = recording.ValueKind == JsonValueKind.Object && recording.TryGetProperty("isrcs", out var codes) ? [.. codes.EnumerateArray().Select(c => c.GetString()).OfType<string>()] : [],
+                Performers = Artists(recording) is { Count: > 0 } performers && !performers.Select(p => (p.Mbid, p.Name)).SequenceEqual(artists.Select(a => (a.Mbid, a.Name))) ? performers : [],
+            });
         }
 
         var group = release.TryGetProperty("group", out var g) ? g : default;
@@ -71,7 +76,13 @@ public static class ReleaseTags
                     foreach (var size in new[] { 250, 500, 1200 })
                         if (Text(thumbnails, size.ToString(System.Globalization.CultureInfo.InvariantCulture)) is { } url) sizes[size] = url;
             }
-            else if (Text(cover, "group_url") is { } groupCover) coverUrl = groupCover;
+            else if (Text(cover, "group_url") is { } groupCover)
+            {
+                // The album's cover, from another release of it: the Archive has the same smaller sizes of it.
+                coverUrl = groupCover;
+                if (groupCover.EndsWith("/front", StringComparison.Ordinal))
+                    foreach (var size in new[] { 250, 500, 1200 }) sizes[size] = $"{groupCover}-{size}";
+            }
         }
         return new AlbumTags
         {
@@ -155,6 +166,24 @@ public static class ReleaseTags
             DiscId = disc.DiscId,
             Media = "CD",
             Identified = true,
+        };
+    }
+
+    /// <summary>A release with what was typed over it: the names, year and disc as typed, and everything else that's published
+    /// of it kept.</summary>
+    public static AlbumTags Edited(AlbumTags release, AlbumTags typed)
+    {
+        static IReadOnlyList<Credit> Same(IReadOnlyList<Credit> published, IReadOnlyList<Credit> said) => Credits.Text(published) == Credits.Text(said) ? published : said;
+        return release with
+        {
+            Title = typed.Title,
+            Artists = Same(release.Artists, typed.Artists),
+            Date = typed.Date is null || release.Date?.StartsWith(typed.Date, StringComparison.Ordinal) == true ? release.Date : typed.Date,
+            DiscNumber = typed.DiscNumber,
+            DiscTotal = typed.DiscTotal,
+            DiscId = typed.DiscId,
+            Tracks = [.. typed.Tracks.Select(t => release.Tracks.FirstOrDefault(r => r.Number == t.Number) is { } track
+                ? track with { Title = t.Title, Artists = Same(track.Artists, t.Artists) } : t)],
         };
     }
 

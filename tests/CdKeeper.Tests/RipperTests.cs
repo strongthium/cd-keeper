@@ -113,6 +113,18 @@ public sealed class RipperTests
     }
 
     [Fact]
+    public void A_sector_that_always_comes_back_the_same_with_errors_isnt_read_until_the_tries_run_out()
+    {
+        var (drive, disc, info) = Make([6], setUp: d => d.AlwaysWithErrors.UnionWith([60, 61, 62]));
+        using var rip = Rip(drive, info, new ReadOptions());
+        Assert.Equal([60, 61, 62], rip.Unverified);
+        Assert.Equal(1 + 5, drive.ReadsOf(61));
+        // What it gave is kept, not silence, and the drive is back at its fastest.
+        Assert.Equal(Truth(disc, 60L * Cd.SamplesPerSector, 3 * Cd.SamplesPerSector), Taken(rip, 60L * Cd.SamplesPerSector, 3 * Cd.SamplesPerSector));
+        Assert.Equal(0, drive.SpeedAsked);
+    }
+
+    [Fact]
     public void A_sector_read_wrong_the_same_way_every_time_isnt_found_by_reading_and_needs_a_checksum()
     {
         var (drive, _, info) = Make([3], setUp: d => d.AlwaysWrong.Add(70));

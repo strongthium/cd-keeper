@@ -144,9 +144,20 @@
       <!-- Covers and pressings -->
       <Border Style="{StaticResource Card}" Margin="0,0,0,12">
         <StackPanel>
-          <TextBlock Text="Covers and pressings" Style="{StaticResource Heading}" Margin="0,0,0,12" />
+          <TextBlock Text="Albums and covers" Style="{StaticResource Heading}" Margin="0,0,0,12" />
           <StackPanel Orientation="Horizontal">
-            <TextBlock Text="The cover in each file is at most" VerticalAlignment="Center" />
+            <TextBlock Text="When a disc is done, ask which album it was" VerticalAlignment="Center" />
+            <ComboBox x:Name="AskBox" Margin="10,0,0,0" MinWidth="230" SelectionChanged="Ask_SelectionChanged" AutomationProperties.Name="When to ask which album a disc was">
+              <ComboBoxItem Content="Every time" />
+              <ComboBoxItem Content="Only when it could be several" />
+              <ComboBoxItem Content="Never" />
+            </ComboBox>
+          </StackPanel>
+          <TextBlock Style="{StaticResource Caption}" Margin="0,4,0,12"
+                     Text="The most likely one is picked already, and the next disc goes on being read meanwhile. Unanswered, the disc stays as the most likely one." />
+          <CheckBox x:Name="ArtBox" Content="Put all of the album's art in each song: its back, its booklet and the disc, as well as its cover" Margin="0,0,0,12" Click="Check_Click" />
+          <StackPanel Orientation="Horizontal">
+            <TextBlock Text="The pictures in each song are at most" VerticalAlignment="Center" />
             <TextBox x:Name="CoverBox" Width="70" Margin="10,0" LostFocus="Text_LostFocus" />
             <TextBlock Text="pixels across" VerticalAlignment="Center" />
           </StackPanel>

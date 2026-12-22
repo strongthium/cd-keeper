@@ -33,18 +33,61 @@
               <DockPanel>
                 <CheckBox Content="Use this drive" IsChecked="{Binding Use, Mode=TwoWay}" DockPanel.Dock="Right" VerticalAlignment="Top" Margin="16,2,0,0"
                           ToolTip="Switched off, CD Keeper leaves the drive alone: it isn't watched, read or ejected." />
-                <TextBlock Text="&#xE958;" Style="{StaticResource Icon}" FontSize="30" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,18,0"
-                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <Grid DockPanel.Dock="Left" Margin="0,2,18,0" VerticalAlignment="Top">
+                  <TextBlock Text="&#xE958;" Style="{StaticResource Icon}" FontSize="30" VerticalAlignment="Top" Visibility="{Binding GlyphShown}"
+                             Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                  <local:CoverView Cover="{Binding Cover}" Width="112" Height="112" Visibility="{Binding CoverShown}" />
+                </Grid>
                 <StackPanel>
                   <TextBlock Style="{StaticResource Heading}">
                     <Run Text="{Binding Letter, Mode=OneWay}" /><Run Text="  " /><Run Text="{Binding Name, Mode=OneWay}" FontWeight="Normal" />
                   </TextBlock>
                   <TextBlock Text="{Binding Status}" Margin="0,6,0,0" />
                   <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Margin="0,2,0,0" />
+                  <TextBlock Text="{Binding Published}" Style="{StaticResource Caption}" Margin="0,2,0,0" Visibility="{Binding PublishedShown}" />
                   <TextBlock Text="{Binding Calibration}" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap" Visibility="{Binding CalibrationShown}" />
                   <TextBlock Text="{Binding Codes}" Style="{StaticResource Caption}" Margin="0,2,0,0" TextWrapping="Wrap" />
                   <ProgressBar Value="{Binding Progress, Mode=OneWay}" Maximum="100" Height="4" Margin="0,10,0,0" Visibility="{Binding ProgressShown}" />
                   <Button Content="Back up this disc" HorizontalAlignment="Left" Margin="0,10,0,0" Padding="14,6" Visibility="{Binding StartShown}" Click="Start_Click" />
+                  <!-- The disc's tracks: what's on it, beside what should be. -->
+                  <StackPanel Margin="0,14,0,0" Visibility="{Binding TracksShown}" Grid.IsSharedSizeScope="True">
+                    <Grid Margin="0,0,0,4">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="28" />
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" MinWidth="64" SharedSizeGroup="Start" />
+                        <ColumnDefinition Width="Auto" MinWidth="64" SharedSizeGroup="Length" />
+                        <ColumnDefinition Width="Auto" MinWidth="72" SharedSizeGroup="Expected" />
+                        <ColumnDefinition Width="Auto" MinWidth="130" SharedSizeGroup="State" />
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="1" Text="Track" Style="{StaticResource Caption}" />
+                      <TextBlock Grid.Column="2" Text="Starts" Style="{StaticResource Caption}" TextAlignment="Right" />
+                      <TextBlock Grid.Column="3" Text="Length" Style="{StaticResource Caption}" TextAlignment="Right" />
+                      <TextBlock Grid.Column="4" Text="Expected" Style="{StaticResource Caption}" TextAlignment="Right" />
+                    </Grid>
+                    <ItemsControl ItemsSource="{Binding Tracks}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:TrackRow}">
+                          <Grid Margin="0,2">
+                            <Grid.ColumnDefinitions>
+                              <ColumnDefinition Width="28" />
+                              <ColumnDefinition Width="*" />
+                              <ColumnDefinition Width="Auto" MinWidth="64" SharedSizeGroup="Start" />
+                              <ColumnDefinition Width="Auto" MinWidth="64" SharedSizeGroup="Length" />
+                              <ColumnDefinition Width="Auto" MinWidth="72" SharedSizeGroup="Expected" />
+                              <ColumnDefinition Width="Auto" MinWidth="130" SharedSizeGroup="State" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Text="{Binding Number}" Style="{StaticResource Muted}" />
+                            <TextBlock Grid.Column="1" Text="{Binding Title}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                            <TextBlock Grid.Column="2" Text="{Binding Start}" Style="{StaticResource Muted}" TextAlignment="Right" />
+                            <TextBlock Grid.Column="3" Text="{Binding Length}" TextAlignment="Right" />
+                            <TextBlock Grid.Column="4" Text="{Binding Expected}" Style="{StaticResource Muted}" TextAlignment="Right" FontWeight="{Binding ExpectedWeight}" />
+                            <TextBlock Grid.Column="5" Text="{Binding State}" Style="{StaticResource Caption}" VerticalAlignment="Center" Margin="16,0,0,0" />
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
                 </StackPanel>
               </DockPanel>
             </Border>

@@ -46,7 +46,7 @@ public static class AlbumWriter
         var extra = verification?.Check is { } check
             ? check.Tracks.ToDictionary(t => t.Number, t => (IEnumerable<(string, string)>)[("CTDBTRACKCONFIDENCE", $"{t.Confidence}"), ("CTDBDISCCONFIDENCE", $"{check.DiscConfidence}")])
             : [];
-        var picture = cover is null ? null : MetadataBlock.Picture(cover.Embedded);
+        var pictures = cover?.Pictures().ToList() ?? [];
         var vendor = $"Strongthium CD Keeper {Updater.RunningVersion.ToString(4)}";
 
         var options = new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Math.Max(1, Environment.ProcessorCount - 1) };
@@ -57,7 +57,7 @@ public static class AlbumWriter
             var isrc = rip.Codes.Isrcs.GetValueOrDefault(track.Number);
             if (isrc is not null && tags.Isrc is null) tags = tags with { Isrc = isrc };
             var metadata = new List<MetadataBlock> { MetadataBlock.VorbisComment(vendor, VorbisTags.For(album, tags, extra.GetValueOrDefault(track.Number))) };
-            if (picture is not null) metadata.Add(picture);
+            metadata.AddRange(pictures);
             metadata.Add(MetadataBlock.Padding(Padding));
 
             var (first, end) = Range(audio.Layout, track);

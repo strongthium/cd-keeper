@@ -26,6 +26,9 @@ backs up its own disc, at the same time as the others.
 | **Use this drive** | switched off, CD Keeper leaves the drive alone: it isn't watched, read or ejected, and says *Not used*. Switched on, a disc in it is backed up. Real drives start switched on, virtual ones off (see [Settings](settings.md)). The same switch is on the Settings page, and each drive keeps its own, by its model and serial number |
 | What's in it | the disc and how it's going: see below |
 | *This drive's read offset isn't known yet* | it's learned from three discs that CTDB has, and how many have agreed so far is said: see [The drive's read offset](how-a-disc-is-kept.md#the-drives-read-offset). Gone once it's known |
+| The cover | the album's, once music-id has said what the disc is; a plain disc until then |
+| Its details | when and where the album came out, its label, catalog number and barcode |
+| The tracks | see [The disc's tracks](#the-discs-tracks) |
 | The bar | how much of the disc has been read, while it's read |
 | **Back up this disc** | starts backing up the disc in the drive, when CD Keeper isn't at it already: with **Back up each disc as soon as it's in a drive** switched off in [Settings](settings.md), say, or after the line has finished with it |
 
@@ -48,6 +51,18 @@ What a drive says, from its first look at a disc to the disc kept:
 
 The name shown is the disc's own CD-Text at first, and music-id's once it has answered, usually while the disc is still
 being read.
+
+## The disc's tracks
+
+Every track of the disc in the drive, from its table of contents, beside what music-id says should be on it:
+
+| | |
+|---|---|
+| **Track** | its number and name: music-id's, or the disc's own CD-Text until music-id has answered |
+| **Starts** | where it starts on the disc |
+| **Length** | how long it is on the disc |
+| **Expected** | how long MusicBrainz says it is. A second or two apart is ordinary; more than five is in bold, and may mean it's another version of the album |
+| The last column | *Being read*, *Read*, then *Matches CTDB (24)* or *Doesn't match CTDB* once it's checked |
 
 ## Backing up one disc after another
 

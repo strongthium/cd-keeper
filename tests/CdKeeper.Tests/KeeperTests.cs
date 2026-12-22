@@ -57,6 +57,14 @@ public sealed class KeeperTests : IDisposable
             var json = discId is null ? """{"discid":"","results":[],"licenses":{"musicbrainz":"CC0-1.0"}}""" : releases[discId];
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
         }
+        if (url.StartsWith("http://127.0.0.1:7845/v1/release/", StringComparison.Ordinal))
+        {
+            var mbid = url[(url.LastIndexOf('/') + 1)..];
+            var release = releases.Values.SelectMany(a => System.Text.Json.JsonDocument.Parse(a).RootElement.GetProperty("results").EnumerateArray())
+                .Select(r => r.GetProperty("release")).FirstOrDefault(r => r.GetProperty("mbid").GetString() == mbid);
+            return release.ValueKind == System.Text.Json.JsonValueKind.Undefined ? new HttpResponseMessage(HttpStatusCode.NotFound)
+                : new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent($$"""{ "release": {{release.GetRawText()}} }""", Encoding.UTF8, "application/json") };
+        }
         if (url.StartsWith(Ctdb.LookupAddress, StringComparison.Ordinal))
         {
             var toc = url[(url.IndexOf("toc=", StringComparison.Ordinal) + 4)..];
@@ -337,7 +345,7 @@ public sealed class KeeperTests : IDisposable
         await keeper.IdleAsync();
         var record = Assert.Single(library.All);
         Assert.Equal(DiscStanding.ReadAgain, record.Standing);
-        Assert.Contains("1 tracks don't match CTDB", record.Result);
+        Assert.Contains("1 track doesn't match CTDB", record.Result);
         Assert.Equal(2, record.Files.Count);
     }
 
@@ -393,6 +401,201 @@ public sealed class KeeperTests : IDisposable
             Directory.GetFiles(albumFolder, "*.flac").Select(Path.GetFileName).Order());
         Assert.Equal([1, 2], library.DiscsOf("22222222-0000-4000-8000-000000000400"));
         Assert.Equal(2, Directory.GetFiles(albumFolder, "*.cue").Length);
+    }
+
+    /// <summary>music-id's answer with the releases of several answers in one, in this order.</summary>
+    private static string Either(params string[] answers)
+    {
+        var results = answers.Select(a => System.Text.Json.JsonDocument.Parse(a).RootElement.GetProperty("results")[0].GetRawText());
+        return $$"""{ "discid": "", "results": [ {{string.Join(",", results)}} ], "licenses": { "musicbrainz": "CC0-1.0" } }""";
+    }
+
+    [Fact]
+    public async Task Discs_of_a_set_sold_on_their_own_too_are_named_as_the_set_once_another_disc_of_it_says_so()
+    {
+        const string Set = "22222222-0000-4000-8000-000000000500";
+        // Discs 1 and 2 were sold on their own first, with the same table of contents; disc 3 is only in the set.
+        var discs = Enumerable.Range(1, 3).Select(n => Disc((uint)(50 + n), "Box Set", disc: n, discs: 3, release: Set)).ToList();
+        for (var n = 1; n <= 2; n++)
+        {
+            var id = DiscIds.MusicBrainz(discs[n - 1].Layout);
+            releases[id] = Either(Release($"Volume {n}", $"22222222-0000-4000-8000-00000000060{n}", 1, 1), releases[id]);
+        }
+        first.Insert(discs[0]);
+        await keeper.IdleAsync();
+        Assert.Equal("Volume 1", Assert.Single(library.All).Title);
+        Assert.Equal(2, library.All[0].Choices);
+        first.Insert(discs[2]);
+        await keeper.IdleAsync();
+        // The one before is the set's too, and the next is known for it at once.
+        Assert.Equal(["Box Set", "Box Set"], library.All.Select(r => r.Title));
+        Assert.Contains("Tagged again, as disc 1 of the set it was kept with.", library.All.Single(r => r.DiscNumber == 1).Result);
+        first.Insert(discs[1]);
+        await keeper.IdleAsync();
+        Assert.Equal([1, 2, 3], library.DiscsOf(Set));
+        var album = Assert.Single(library.All.Select(r => r.Folder).Distinct());
+        Assert.Equal(6, Directory.GetFiles(album, "*.flac").Length);
+        Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, "Ada Band", "Volume 1 (1997)")));
+    }
+
+    [Fact]
+    public async Task A_disc_said_by_hand_to_be_the_one_sold_on_its_own_stays_so()
+    {
+        const string Set = "22222222-0000-4000-8000-000000000510";
+        var one = Disc(54, "Other Set", disc: 1, discs: 2, release: Set);
+        var two = Disc(55, "Other Set", disc: 2, discs: 2, release: Set);
+        var id = DiscIds.MusicBrainz(one.Layout);
+        releases[id] = Either(Release("Alone", "22222222-0000-4000-8000-000000000610", 1, 1), releases[id]);
+        first.Insert(one);
+        await keeper.IdleAsync();
+        keeper.Confirm(Assert.Single(library.All));
+        first.Insert(two);
+        await keeper.IdleAsync();
+        Assert.Equal(["Alone", "Other Set"], library.All.Select(r => r.Title).Order());
+    }
+
+    [Fact]
+    public async Task Saying_one_disc_is_a_sets_names_the_others_kept_with_it_too()
+    {
+        // Every disc of the set was sold on its own as well, so none of them says it's the set's: the owner does, once.
+        const string Set = "22222222-0000-4000-8000-000000000520";
+        var discs = Enumerable.Range(1, 2).Select(n => Disc((uint)(60 + n), "Two Set", disc: n, discs: 2, release: Set)).ToList();
+        for (var n = 1; n <= 2; n++)
+        {
+            var id = DiscIds.MusicBrainz(discs[n - 1].Layout);
+            releases[id] = Either(Release($"Single {n}", $"22222222-0000-4000-8000-00000000062{n}", 1, 1), releases[id]);
+            first.Insert(discs[n - 1]);
+            await keeper.IdleAsync();
+        }
+        Assert.Equal(["Single 1", "Single 2"], library.All.Select(r => r.Title).Order());
+        var two = library.All.Single(r => r.Title == "Single 2");
+        var client = new MusicIdClient(new HttpClient(new FakeWeb(Answer)), new Uri("http://127.0.0.1:7845"), null);
+        var release = await client.ReleaseAsync(Set, TestContext.Current.CancellationToken);
+        await keeper.RetagAsync(two, release!.Tags(2, two.DiscId)!, TestContext.Current.CancellationToken);
+        Assert.Equal([1, 2], library.DiscsOf(Set));
+        Assert.True(library.All.Single(r => r.DiscNumber == 2).ByHand);
+        Assert.False(library.All.Single(r => r.DiscNumber == 1).ByHand);
+    }
+
+    private static List<(int Type, string Description, byte[] Image)> Pictures(string file) =>
+        [.. FlacDecoder.Open(file).Metadata.Where(b => b.Type == MetadataBlock.PictureType).Select(b => MetadataBlock.ReadPicture(b.Data))];
+
+    [Fact]
+    public async Task What_the_owner_said_a_disc_is_and_the_cover_they_gave_it_stay_when_its_read_again()
+    {
+        var disc = Disc(57, "Wrong Album");
+        first.AlwaysWrong.Add(600);
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        var record = Assert.Single(library.All);
+        Assert.Equal(DiscStanding.ReadAgain, record.Standing);
+        byte[] own = [.. Jpeg[..^2], 1, 2, 3, .. Jpeg[^2..]];
+        var album = Tagging.ReleaseTags.Typed(record.Disc, "Right Album", "Bea Singer", "2003", [("Opening", null), ("Closing", "Cy Trio")]);
+        record = await keeper.RetagAsync(record, album, TestContext.Current.CancellationToken, picked: Files.Cover.Of(own));
+        Assert.Equal(own, Assert.Single(Pictures(record.Files[1])).Image);
+        Assert.Equal(DiscStanding.ReadAgain, record.Standing);
+
+        first.AlwaysWrong.Clear();
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        record = Assert.Single(library.All);
+        Assert.Equal((DiscStanding.Kept, "Right Album", true), (record.Standing, record.Title, record.ByHand));
+        Assert.Equal(["01 Opening.flac", "02 Closing.flac"], record.Files.Select(Path.GetFileName));
+        Assert.Contains(("ARTIST", "Cy Trio"), FlacDecoder.ReadTags(record.Files[1]));
+        Assert.Contains(("DATE", "2003"), FlacDecoder.ReadTags(record.Files[1]));
+        Assert.Equal(own, Assert.Single(Pictures(record.Files[0])).Image);
+        Assert.Equal(own, File.ReadAllBytes(Path.Combine(record.Folder, "cover.jpg")));
+    }
+
+    [Fact]
+    public async Task An_album_typed_by_hand_can_go_without_the_cover_of_the_one_it_isnt()
+    {
+        first.Insert(Disc(58, "Not This"));
+        await keeper.IdleAsync();
+        var record = Assert.Single(library.All);
+        Assert.Single(Pictures(record.Files[0]));
+        var album = Tagging.ReleaseTags.Typed(record.Disc, "Home Tape", "Bea Singer", null, []);
+        record = await keeper.RetagAsync(record, album, TestContext.Current.CancellationToken, noCover: true);
+        Assert.All(record.Files, f => Assert.Empty(Pictures(f)));
+        Assert.Empty(Directory.GetFiles(record.Folder, "cover.*"));
+        // And again where it is, with one.
+        record = await keeper.RetagAsync(record, album, TestContext.Current.CancellationToken, picked: Files.Cover.Of(Jpeg));
+        Assert.All(record.Files, f => Assert.Single(Pictures(f)));
+        record = await keeper.RetagAsync(record, album, TestContext.Current.CancellationToken, noCover: true);
+        Assert.Empty(Directory.GetFiles(record.Folder, "cover.*"));
+    }
+
+    [Fact]
+    public async Task A_disc_tagged_by_an_earlier_version_is_given_all_thats_published_of_it_and_its_art()
+    {
+        var drive = new FakeDrive("H:", "Strongthium Test Drive", "0011");
+        var list = """{ "images": [ { "front": false, "types": ["Back"], "image": "http://coverartarchive.org/release/x/2.jpg", "thumbnails": {} } ] }""";
+        HttpResponseMessage WithArt(HttpRequestMessage request, string? body) =>
+            request.RequestUri!.Host == "coverartarchive.org" && request.RequestUri.Segments.Length == 3
+                ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(list) } : Answer(request, body);
+        store.Update(s => s.AllArt = false);
+        using var own = new Keeper(store, library, new HttpClient(new FakeWeb(WithArt)), Path.Combine(folder, "cache"), [drive]);
+        own.Start();
+        drive.Insert(Disc(59, "Older Album"));
+        await own.IdleAsync();
+        var record = Assert.Single(library.All);
+        Assert.Equal("1997 · CD", record.Published);
+        Assert.Single(Pictures(record.Files[0]));
+        Assert.Equal(0, own.Incomplete);
+
+        // As version 1.0.0.10 left it.
+        record.Published = "";
+        var (result, audio) = (record.Result, FlacDecoder.Open(record.Files[0]).DecodeAll());
+        store.Update(s => s.AllArt = true);
+        Assert.Equal(1, own.Incomplete);
+        Assert.Equal(1, await own.CompleteAsync());
+        record = Assert.Single(library.All);
+        Assert.Equal(("1997 · CD", result, false, DiscStanding.Kept), (record.Published, record.Result, record.ByHand, record.Standing));
+        Assert.Equal([(3, ""), (4, "Back")], Pictures(record.Files[0]).Select(p => (p.Type, p.Description)));
+        Assert.Equal(audio, FlacDecoder.Open(record.Files[0]).DecodeAll());
+        Assert.Equal(0, own.Incomplete);
+    }
+
+    [Fact]
+    public async Task While_a_disc_is_read_its_job_says_what_should_be_on_it_and_then_how_each_track_checked()
+    {
+        first.Insert(Disc(63, "Known Album"));
+        await keeper.IdleAsync();
+        var job = Assert.Single(keeper.Jobs);
+        Assert.Equal(["Known Album One", "Known Album Two"], job.Expected!.Tracks.Select(t => t.Title));
+        Assert.Equal([(1, 9), (2, 9)], job.Checks.OrderBy(c => c.Key).Select(c => (c.Key, c.Value)));
+    }
+
+    [Fact]
+    public async Task A_disc_to_be_read_again_is_checked_from_its_files_when_CTDB_has_come_to_have_it()
+    {
+        // As version 1.0.0.10 left it: CTDB's one read of it differs in a track.
+        var disc = Disc(56, "Patient Pressing");
+        var toc = Ctdb.Toc(disc.Layout);
+        var right = ctdbAnswers[toc];
+        var entry = CheckingTests.EntryFor(disc);
+        ctdbAnswers[toc] = right.Replace(entry.TrackCrcs[1].ToString("x8"), "0badcafe");
+        first.Insert(disc);
+        await keeper.IdleAsync();
+        var record = Assert.Single(library.All);
+        Assert.Equal(DiscStanding.ReadAgain, record.Standing);
+        Assert.Equal(0, await keeper.CheckKeptAsync());
+        Assert.NotNull(Assert.Single(library.All).CheckedAgain);
+
+        ctdbAnswers[toc] = right;
+        foreach (var file in Directory.GetFiles(Path.Combine(folder, "cache", "ctdb"))) File.Delete(file);
+        Assert.Single(library.All).CheckedAgain = DateTimeOffset.Now.AddDays(-8);
+        var readBefore = first.SectorsRead;
+        Assert.Equal(1, await keeper.CheckKeptAsync());
+        record = Assert.Single(library.All);
+        Assert.Equal(DiscStanding.Kept, record.Standing);
+        Assert.True(record.Accurate);
+        Assert.Equal("Every track matches CTDB (9).", record.Result);
+        Assert.Equal(readBefore, first.SectorsRead);
+        Assert.Contains(("CTDBTRACKCONFIDENCE", "9"), FlacDecoder.ReadTags(record.Files[1]));
+        Assert.DoesNotContain(("CTDBTRACKCONFIDENCE", "0"), FlacDecoder.ReadTags(record.Files[1]));
+        Assert.Contains("Checked again from the files", File.ReadAllText(Directory.GetFiles(record.Folder, "*.log").Single()));
+        Assert.False(Directory.Exists(Path.Combine(store.Settings.MusicFolder, ".cd-keeper")));
     }
 
     [Fact]

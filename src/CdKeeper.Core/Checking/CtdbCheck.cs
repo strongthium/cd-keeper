@@ -2,16 +2,33 @@ using Strongthium.CdKeeper.Drives;
 
 namespace Strongthium.CdKeeper.Checking;
 
-/// <summary>A track checked against CTDB: its CRC, and how many people's reads CTDB holds with the same (0: none).</summary>
-public sealed record TrackCheck(int Number, uint Crc, int Confidence)
+/// <summary>A track checked against CTDB: its CRC, how many people's reads CTDB holds with the same (0: none), and how many
+/// samples on from the read's own offset they have it: another pressing's place.</summary>
+public sealed record TrackCheck(int Number, uint Crc, int Confidence, int Shift = 0)
 {
     public bool Accurate => Confidence > 0;
+
+    /// <summary>Its CRC where the read has it, whatever CTDB's pressings have.</summary>
+    public uint OwnCrc { get; init; } = Crc;
 }
+
+/// <summary>An entry of CTDB's that a read matches, at a shift from the read's own offset, and the tracks that do, by their
+/// places from 0.</summary>
+public sealed record Pressing(CtdbEntry Entry, int Shift, IReadOnlyList<int> Tracks);
 
 /// <summary>A disc checked against CTDB, at a shift from the read offset it was read with (0 when that was right).</summary>
 public sealed record DiscCheck(int Shift, IReadOnlyList<TrackCheck> Tracks, uint DiscCrc, int DiscConfidence)
 {
-    public bool Accurate => Tracks.All(t => t.Accurate);
+    /// <summary>Every track is somebody else's copy too, and the ranges that matched leave nothing out.</summary>
+    public bool Accurate => Whole && Tracks.All(t => t.Accurate);
+
+    /// <summary>Whether the ranges that matched take in everything CTDB counts.</summary>
+    public bool Whole { get; init; } = true;
+
+    /// <summary>The entries the read matches, those with the most tracks first.</summary>
+    public IReadOnlyList<Pressing> Pressings { get; init; } = [];
+
+    internal IReadOnlyList<(int Shift, uint Crc)>[] Hits { get; init; } = [];
 }
 
 /// <summary>
@@ -97,43 +114,104 @@ public static class CtdbCheck
     }
 
     /// <summary>
-    /// Finds how far the read's offset is from CTDB's: slides the longest track's range over every shift CTDB allows and
-    /// keeps those where its CRC is one CTDB has, then checks the whole disc at each. Best first; more than one when CTDB
-    /// has pressings a few samples apart. Empty when no shift gives a track CTDB has: the disc is another pressing, or
-    /// read badly there. The audio is read twice, as a stream.
+    /// Compares every track with every entry, at every shift CTDB allows. CTDB's entries for a disc are its pressings,
+    /// whose audio starts up to a few thousand samples apart, so a good read can match one person's copy where it is and
+    /// three hundred others' a little way off. Each track's range slides along the audio, and the shifts where its CRC is
+    /// one CTDB has are kept. The audio is read once.
     /// </summary>
-    public static IReadOnlyList<DiscCheck> FindShifts(IDiscAudio audio, IReadOnlyList<CtdbEntry> entries, int range = ShiftRange)
-    {
-        if (entries.Count == 0) return [];
-        var windows = Windows(audio.Layout);
-        var index = Enumerable.Range(0, windows.Count).MaxBy(i => windows[i].End - windows[i].First);
-        var (_, first, end) = windows[index];
-        var length = end - first;
-        if (length <= 0) return [];
-        var wanted = entries.Select(e => e.TrackCrcs[index]).ToHashSet();
+    public static DiscCheck Compare(IDiscAudio audio, IReadOnlyList<CtdbEntry> entries, CancellationToken cancel = default) =>
+        Compare(audio, entries, null, null, cancel);
 
-        // The window starts at -range; its front and end move along as two streams.
-        var leaving = new SampleStream(audio, first - range);
-        var coming = new SampleStream(audio, end - range);
-        var sliding = InitialWindow(audio, first - range, length);
-        var found = new List<int>();
-        for (var shift = -range; ; shift++)
+    /// <summary>The same, for only the tracks at these places, the others as they were found <paramref name="before"/>.</summary>
+    public static DiscCheck Compare(IDiscAudio audio, IReadOnlyList<CtdbEntry> entries, DiscCheck? before, IReadOnlyCollection<int>? only, CancellationToken cancel = default)
+    {
+        var windows = Windows(audio.Layout);
+        var crcs = before?.Tracks.Select(t => t.OwnCrc).ToArray() ?? new uint[windows.Count];
+        var hits = before?.Hits.ToArray() ?? new IReadOnlyList<(int Shift, uint Crc)>[windows.Count];
+        Parallel.For(0, windows.Count, new ParallelOptions { CancellationToken = cancel, MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 1, 1, 6) }, i =>
         {
-            if (wanted.Contains(sliding.Value)) found.Add(shift);
-            if (shift == range) break;
+            if (before is not null && only?.Contains(i) != true) return;
+            (crcs[i], hits[i]) = Slide(audio, windows[i].First, windows[i].End, entries.Select(e => e.TrackCrcs[i]).ToHashSet(), cancel);
+        });
+
+        // Where each entry matches: at each shift, which tracks.
+        var pressings = entries
+            .SelectMany(e => Enumerable.Range(0, windows.Count).SelectMany(i => hits[i].Where(h => h.Crc == e.TrackCrcs[i]).Select(h => (h.Shift, Track: i)))
+                .GroupBy(h => h.Shift).Select(g => new Pressing(e, g.Key, [.. g.Select(h => h.Track).Order()])))
+            .OrderByDescending(p => p.Tracks.Count).ThenByDescending(p => p.Entry.Confidence).ThenBy(p => Math.Abs(p.Shift)).ToList();
+        var tracks = new List<TrackCheck>();
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var best = pressings.Where(p => p.Tracks.Contains(i)).GroupBy(p => p.Shift)
+                .Select(g => (Shift: g.Key, Confidence: g.Sum(p => p.Entry.Confidence))).OrderByDescending(p => p.Confidence).ThenBy(p => Math.Abs(p.Shift)).FirstOrDefault();
+            tracks.Add(new TrackCheck(windows[i].Number, best.Shift == 0 ? crcs[i] : hits[i].First(h => h.Shift == best.Shift).Crc, best.Confidence, best.Shift) { OwnCrc = crcs[i] });
+        }
+        var whole = pressings.Where(p => p.Tracks.Count == windows.Count).GroupBy(p => p.Shift).Select(g => g.Sum(p => p.Entry.Confidence)).DefaultIfEmpty(0).Max();
+        return new DiscCheck(0, tracks, DiscCrc(audio, windows, crcs), whole) { Pressings = pressings, Hits = hits, Whole = Covered(windows, pressings) };
+    }
+
+    /// <summary>
+    /// Whether the ranges that matched leave nothing of the disc out between them. Tracks that match at different shifts
+    /// can leave a few samples between two of them that neither's CRC takes in; at the disc's ends CTDB takes in less
+    /// anyway.
+    /// </summary>
+    private static bool Covered(List<(int Number, long First, long End)> windows, List<Pressing> pressings)
+    {
+        var ranges = pressings.SelectMany(p => p.Tracks.Select(i => (First: windows[i].First + p.Shift, End: windows[i].End + p.Shift))).Distinct().OrderBy(r => r.First).ToList();
+        for (var i = 0; i < windows.Count; i++)
+        {
+            var at = windows[i].First + (i == 0 ? Stride : 0);
+            var end = windows[i].End - (i == windows.Count - 1 ? Stride : 0);
+            foreach (var range in ranges)
+            {
+                if (range.First > at || at >= end) break;
+                at = Math.Max(at, range.End);
+            }
+            if (at < end) return false;
+        }
+        return true;
+    }
+
+    /// <summary>The disc's CRC, put together from its tracks' where they follow on from one another.</summary>
+    private static uint DiscCrc(IDiscAudio audio, List<(int Number, long First, long End)> windows, uint[] crcs)
+    {
+        for (var i = 1; i < windows.Count; i++)
+            if (windows[i].First != windows[i - 1].End) return Crc(audio, DiscWindow(audio.Layout).First, DiscWindow(audio.Layout).End);
+        var crc = crcs.Length == 0 ? 0 : crcs[0];
+        for (var i = 1; i < windows.Count; i++) crc = Crc32.Combine(crc, crcs[i], (windows[i].End - windows[i].First) * 4);
+        return crc;
+    }
+
+    /// <summary>A range's CRC where it is, and every shift at which it's one of those wanted.</summary>
+    private static (uint Own, List<(int Shift, uint Crc)> Hits) Slide(IDiscAudio audio, long first, long end, HashSet<uint> wanted, CancellationToken cancel)
+    {
+        const int Range = ShiftRange;
+        var length = end - first;
+        if (length <= 0) return (0, []);
+        // The window starts at -range; its front and end move along as two streams.
+        var leaving = new SampleStream(audio, first - Range);
+        var coming = new SampleStream(audio, end - Range);
+        var sliding = InitialWindow(audio, first - Range, length, cancel);
+        var found = new List<(int, uint)>();
+        uint own = 0;
+        for (var shift = -Range; ; shift++)
+        {
+            var crc = sliding.Value;
+            if (shift == 0) own = crc;
+            if (wanted.Contains(crc)) found.Add((shift, crc));
+            if (shift == Range) return (own, found);
             sliding.Slide(leaving.Next(), coming.Next());
         }
-        return [.. found.Select(shift => Check(audio, entries, shift))
-            .OrderByDescending(c => c.Tracks.Sum(t => t.Confidence)).ThenBy(c => Math.Abs(c.Shift))];
     }
 
     /// <summary>The sliding CRC at its first place, its register worked out as the window streams past.</summary>
-    private static Crc32.Sliding InitialWindow(IDiscAudio audio, long first, long length)
+    private static Crc32.Sliding InitialWindow(IDiscAudio audio, long first, long length, CancellationToken cancel)
     {
         var buffer = new byte[1 << 20];
         uint linear = 0;
         for (long at = 0; at < length; at += buffer.Length / 4)
         {
+            cancel.ThrowIfCancellationRequested();
             var count = (int)Math.Min(buffer.Length / 4, length - at);
             audio.Read(first + at, buffer.AsSpan(0, count * 4));
             linear = Crc32.Update(linear, buffer.AsSpan(0, count * 4));

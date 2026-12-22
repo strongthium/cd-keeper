@@ -125,6 +125,8 @@ public sealed partial class SettingsPage : UserControl
         TrayBox.IsChecked = S.CloseToTray;
         NotifyBox.IsChecked = S.Notify;
         SoundBox.IsChecked = S.Sound;
+        ArtBox.IsChecked = S.AllArt;
+        AskBox.SelectedIndex = (int)S.AskAlbum;
         filling = false;
     }
 
@@ -222,6 +224,14 @@ public sealed partial class SettingsPage : UserControl
         S.CloseToTray = TrayBox.IsChecked == true;
         S.Notify = NotifyBox.IsChecked == true;
         S.Sound = SoundBox.IsChecked == true;
+        S.AllArt = ArtBox.IsChecked == true;
+        Save();
+    }
+
+    private void Ask_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (filling || AskBox.SelectedIndex < 0) return;
+        S.AskAlbum = (AskAlbum)AskBox.SelectedIndex;
         Save();
     }
 }

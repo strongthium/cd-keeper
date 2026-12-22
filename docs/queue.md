@@ -11,8 +11,8 @@ written, and those done. It's emptied when CD Keeper quits; the albums kept stay
 
 ![The Queue](queue.png)
 
-Each disc's title, its artist, the drive it was in and when it was put in (with *disc 2 of 2* for a disc of an album of
-more than one), then where it has got to:
+Each disc's cover, its title, its artist, the drive it was in and when it was put in (with *disc 2 of 2* for a disc of an album of
+more than one), what's published of the album, then where it has got to:
 
 | | |
 |---|---|
@@ -20,7 +20,8 @@ more than one), then where it has got to:
 | *Read and ejected: waiting to be written.* | out of the drive, waiting its turn. Every drive's discs are written one after another, oldest first |
 | *Tagging*, *Writing the files* | being written: music-id's answer is read, the cover fetched, and the files written and checked |
 | A tick, and how it was checked | kept: *Every track matches CTDB (24).*, *Read twice, the same.*, and so on, as on the [Kept](kept.md) page. **Open folder** opens the album's folder |
-| A warning sign, and what went wrong | not kept: see [Messages](messages.md) |
+| A tag, or a warning sign, and how it was checked | kept, but in [Needs tags](needs-tags.md): music-id doesn't know it, or it's to be read again |
+| A sign with a mark in it, and what went wrong | not kept: see [Messages](messages.md) |
 | *Already kept, in …* | a disc kept before, ejected without being read again |
 
 A drive is free for its next disc as soon as its last is ejected, while that one waits to be written or is being

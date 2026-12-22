@@ -16,15 +16,16 @@ public static class Retagger
     /// <summary>Tags carried from the old tags to the new: what checking the read found, which the new tags can't know.</summary>
     private static readonly string[] Kept = ["CTDBTRACKCONFIDENCE", "CTDBDISCCONFIDENCE"];
 
+    /// <param name="dropArt">The art the files have is another album's: with no cover given, they go without.</param>
     public static WrittenAlbum Retag(IReadOnlyList<string> files, DiscInfo disc, AlbumTags album, Cover? cover, Settings settings,
-        IReadOnlyDictionary<(int Track, int Index), int>? indexes = null)
+        IReadOnlyDictionary<(int Track, int Index), int>? indexes = null, bool dropArt = false)
     {
         var tracks = disc.Layout.AudioTracks.ToList();
         if (files.Count != tracks.Count) throw new ArgumentException($"The disc has {tracks.Count} audio tracks, and {files.Count} files were given.");
         var oldFolder = Path.GetDirectoryName(Path.GetFullPath(files[0]))!;
         var folder = AlbumNames.Folder(settings, album);
         var vendor = $"Strongthium CD Keeper {Updater.RunningVersion.ToString(4)}";
-        var picture = cover is null ? null : MetadataBlock.Picture(cover.Embedded);
+        var pictures = cover?.Pictures().ToList();
         var trackTags = tracks.Select(t => album.Tracks.FirstOrDefault(x => x.Number == t.Number) ?? new TrackTags(t.Number, $"Track {t.Number}", album.Artists)).ToList();
         var names = trackTags.Select(t => AlbumNames.FileName(settings, album, t) + ".flac").ToList();
 
@@ -50,8 +51,8 @@ public static class Retagger
             var carried = old.Metadata.Where(b => b.Type == MetadataBlock.VorbisCommentType)
                 .SelectMany(b => MetadataBlock.ReadVorbisComment(b.Data, out _)).Where(t => Kept.Contains(t.Name)).ToList();
             var blocks = new List<MetadataBlock> { MetadataBlock.VorbisComment(vendor, VorbisTags.For(album, trackTags[i], carried)) };
-            if (picture is not null) blocks.Add(picture);
-            else blocks.AddRange(old.Metadata.Where(b => b.Type == MetadataBlock.PictureType));
+            if (pictures is not null) blocks.AddRange(pictures);
+            else if (!dropArt) blocks.AddRange(old.Metadata.Where(b => b.Type == MetadataBlock.PictureType));
             Rewrite(path, blocks);
             var moved = Path.Combine(folder, names[i] + ".cd-keeper-move");
             File.Move(path, moved, overwrite: true);
@@ -61,7 +62,9 @@ public static class Retagger
 
         var discName = AlbumNames.DiscName(album);
         if (cover is not null) File.WriteAllBytes(Path.Combine(folder, ImageInfo.Of(cover.Whole).Mime == "image/png" ? "cover.png" : "cover.jpg"), cover.Whole);
-        else if (moving)
+        else if (dropArt && !Directory.EnumerateFiles(folder, "*.flac").Any(f => !names.Contains(Path.GetFileName(f), StringComparer.OrdinalIgnoreCase)))
+            foreach (var oldCover in Directory.GetFiles(folder, "cover.*")) File.Delete(oldCover);
+        else if (moving && !dropArt)
             foreach (var oldCover in Directory.GetFiles(oldFolder, "cover.*"))
                 if (!File.Exists(Path.Combine(folder, Path.GetFileName(oldCover)))) File.Copy(oldCover, Path.Combine(folder, Path.GetFileName(oldCover)));
         if (oldCue is not null) File.Delete(oldCue);
@@ -78,6 +81,50 @@ public static class Retagger
             DeleteEmptyParents(oldFolder, settings.MusicFolder);
         }
         return new WrittenAlbum(folder, [.. names.Select(n => Path.Combine(folder, n))], cuePath, logPath, false);
+    }
+
+    /// <summary>Writes what checking the files again found over what the read had found: in each file's tags, and at the end
+    /// of the log. The audio isn't touched.</summary>
+    public static void SetChecked(IReadOnlyList<string> files, IReadOnlyList<int> confidences, int discConfidence, string note)
+    {
+        for (var i = 0; i < files.Count; i++)
+        {
+            var old = new FlacDecoder(File.ReadAllBytes(files[i]));
+            var blocks = new List<MetadataBlock>();
+            foreach (var block in old.Metadata.Where(b => b.Type is not (MetadataBlock.StreamInfoType or MetadataBlock.PaddingType)))
+            {
+                if (block.Type != MetadataBlock.VorbisCommentType)
+                {
+                    blocks.Add(block);
+                    continue;
+                }
+                var tags = MetadataBlock.ReadVorbisComment(block.Data, out var vendor).Where(t => !Kept.Contains(t.Name)).ToList();
+                tags.Add((Kept[0], $"{confidences[i]}"));
+                tags.Add((Kept[1], $"{discConfidence}"));
+                blocks.Add(MetadataBlock.VorbisComment(vendor, tags));
+            }
+            Rewrite(files[i], blocks);
+        }
+        if (OwnSheets(Path.GetDirectoryName(files[0])!, Path.GetFileName(files[0])).Log is { } log) File.AppendAllText(log, Environment.NewLine + note + Environment.NewLine, new UTF8Encoding(false));
+    }
+
+    /// <summary>The album a disc's files are tagged as, from their own tags: what was typed for it, for when it's read again.</summary>
+    public static AlbumTags Tagged(IReadOnlyList<string> files, DiscInfo disc)
+    {
+        var tags = files.Select(FlacDecoder.ReadTags).ToList();
+        string Tag(int file, string name) => tags[file].FirstOrDefault(t => t.Name == name).Value ?? "";
+        int Number(string name) => int.TryParse(Tag(0, name), out var number) ? number : 1;
+        return ReleaseTags.Typed(disc, Tag(0, "ALBUM"), Tag(0, "ALBUMARTIST"), Tag(0, "DATE") is { Length: >= 4 } date ? date[..4] : null,
+            [.. Enumerable.Range(0, files.Count).Select(i => (Tag(i, "TITLE"), (string?)Tag(i, "ARTIST")))], Number("DISCNUMBER"), Number("DISCTOTAL"));
+    }
+
+    /// <summary>The art in a disc's files; null when they have no front cover.</summary>
+    public static Cover? Art(IReadOnlyList<string> files)
+    {
+        var pictures = FlacDecoder.Open(files[0]).Metadata.Where(b => b.Type == MetadataBlock.PictureType).Select(b => MetadataBlock.ReadPicture(b.Data)).ToList();
+        if (pictures.FirstOrDefault(p => p.Type == 3).Image is not { } front) return null;
+        var whole = Directory.GetFiles(Path.GetDirectoryName(files[0])!, "cover.*").Select(File.ReadAllBytes).FirstOrDefault(CoverClient.Usable) ?? front;
+        return new Cover(whole, front) { Others = [.. pictures.Where(p => p.Type != 3).Select(p => new Art(p.Type, p.Description, p.Image))] };
     }
 
     internal static bool SameFolder(string a, string b) =>

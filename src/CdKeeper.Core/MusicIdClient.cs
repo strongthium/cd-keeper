@@ -76,6 +76,43 @@ public sealed class MusicIdClient(HttpClient http, Uri address, string? key)
         return Tagging.ReleaseChoice.FromAnswer(json!.RootElement);
     }
 
+    /// <summary>
+    /// Releases by whatever was typed in one box: an album's name, with or without its artist, in either order. music-id
+    /// wants to know which words are which, so when the whole of it isn't an album's name, each way to part it is asked,
+    /// until one finds something.
+    /// </summary>
+    public async Task<List<Tagging.ReleaseChoice>> FindAsync(string text, CancellationToken cancel = default)
+    {
+        foreach (var (artist, album) in Ways(text))
+            if (await SearchAlbumAsync(artist, album, cancel) is { Count: > 0 } found) return found;
+        return [];
+    }
+
+    /// <summary>The ways to part a search into an artist and an album, the likeliest first.</summary>
+    internal static List<(string? Artist, string Album)> Ways(string text)
+    {
+        var words = text.Split((char[])[' ', '\t'], StringSplitOptions.RemoveEmptyEntries);
+        var whole = string.Join(' ', words);
+        var ways = new List<(string?, string)>();
+        if (whole.Length == 0) return ways;
+        ways.Add((null, whole));
+        foreach (var mark in new[] { " - ", " – ", " / ", ", " })
+            if (whole.IndexOf(mark, StringComparison.Ordinal) is > 0 and var at && whole[(at + mark.Length)..].Trim() is { Length: > 0 } after)
+            {
+                ways.Add((whole[..at].Trim(), after));
+                ways.Add((after, whole[..at].Trim()));
+            }
+        if (whole.LastIndexOf(" by ", StringComparison.OrdinalIgnoreCase) is > 0 and var by) ways.Add((whole[(by + 4)..], whole[..by]));
+        // An artist's name is most often two words, at either end.
+        if (words.Length <= 10)
+            foreach (var count in Enumerable.Range(1, Math.Max(0, words.Length - 1)).OrderBy(c => Math.Abs(c - 2)).ThenBy(c => c))
+            {
+                ways.Add((string.Join(' ', words[^count..]), string.Join(' ', words[..^count])));
+                ways.Add((string.Join(' ', words[..count]), string.Join(' ', words[count..])));
+            }
+        return [.. ways.Distinct()];
+    }
+
     /// <summary>A release by its MBID, with its whole track list; null when music-id hasn't one by that MBID.</summary>
     public async Task<Tagging.ReleaseChoice?> ReleaseAsync(string mbid, CancellationToken cancel = default)
     {

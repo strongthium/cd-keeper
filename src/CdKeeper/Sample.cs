@@ -1,8 +1,11 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using System.Windows;
+using System.Windows.Media;
 using Strongthium.CdKeeper.Drives;
 using Strongthium.CdKeeper.Line;
+using Strongthium.CdKeeper.Tagging;
 
 namespace Strongthium.CdKeeper.App;
 
@@ -31,7 +34,7 @@ internal static class Sample
     public static List<ICdDrive> Drives()
     {
         var titles = new Dictionary<int, string> { [0] = "First Album" };
-        for (var i = 1; i <= FirstAlbum.Length; i++) titles[i] = $"Song {i}";
+        for (var i = 1; i <= FirstAlbum.Length; i++) titles[i] = FirstNames[i - 1];
         var disc = new FakeDisc(FakeDisc.OfLengths(FirstAlbum).Layout)
         {
             CdTextPacks = CdText.Write(titles, new Dictionary<int, string> { [0] = "Ada Band" }, FirstAlbum.Length),
@@ -55,14 +58,68 @@ internal static class Sample
         }
         return
         [
-            DiscJob.Shown(f, Now.AddMinutes(-3), Stage.Reading, "First Album", "Ada Band", "Reading", 0.62, 14.6, DiscReading.Read(f)),
-            DiscJob.Shown(g, Now.AddMinutes(-8), Stage.Writing, "Northern Lights", "Bea Singer", "Writing the files"),
+            DiscJob.Shown(f, Now.AddMinutes(-3), Stage.Reading, "First Album", "Ada Band", "Reading", 0.62, 14.6, DiscReading.Read(f), expected: FirstExpected()),
+            DiscJob.Shown(g, Now.AddMinutes(-8), Stage.Writing, "Harbour Songs", "Bea Singer", "Writing the files", expected: new AlbumTags
+            {
+                Title = "Harbour Songs", Artists = [new Credit("Bea Singer")], Tracks = [], Date = "2001-09-10", Country = "US", Label = "Bea Records", Catalog = "BEA-011",
+                Media = "CD", CoverUrl = "sample", Identified = true,
+            }),
             Done(f, "Unknown album 4f7a2c1e"),
             Done(g, "Summer Songs"),
             Done(f, "Old Favourites"),
             Done(g, "Live at the Hall", 2),
             Done(f, "Live at the Hall", 1),
         ];
+    }
+
+    /// <summary>What the made-up music-id says of the disc being read.</summary>
+    private static AlbumTags FirstExpected() => new()
+    {
+        Title = "First Album",
+        Artists = [new Credit("Ada Band")],
+        Tracks = [.. FirstAlbum.Select((s, i) => new TrackTags(i + 1, FirstNames[i], [new Credit("Ada Band")]) { Length = (int)(s * 1000) - 1300 + i * 210 })],
+        Date = "1997-03-17",
+        Country = "GB",
+        Label = "Ada Records",
+        Catalog = "ADA-001",
+        Barcode = "5012345678924",
+        Media = "CD",
+        CoverUrl = "sample",
+        Identified = true,
+    };
+
+    private static readonly string[] FirstNames =
+        ["Morning Post", "Two Rivers", "Glass Houses", "The Lamplighter", "Slow Bicycle", "North of Here", "Tin Roof", "A Letter Home", "Copper Sky", "Half the Moon", "Winter Coat", "Last Orders"];
+
+    /// <summary>A made-up cover for a made-up album: coloured shapes and its name. None without a title, or for the ones the
+    /// sample says have none.</summary>
+    public static CoverSource? Cover(string? title) => title is null || title.EndsWith("(Deluxe)", StringComparison.Ordinal) ? null : new CoverSource("sample|" + title, () => Task.FromResult<ImageSource?>(Draw(title)));
+
+    private static DrawingImage Draw(string title)
+    {
+        var random = new Random(title.Aggregate(17, (h, c) => h * 31 + c));
+        Color Tint(double lightness)
+        {
+            var hue = random.NextDouble() * Math.PI * 2;
+            byte Part(double shift) => (byte)(255 * Math.Clamp(lightness + 0.22 * Math.Cos(hue + shift), 0, 1));
+            return Color.FromRgb(Part(0), Part(2.1), Part(4.2));
+        }
+        var drawing = new DrawingGroup { ClipGeometry = new RectangleGeometry(new Rect(0, 0, 200, 200)) };
+        using (var context = drawing.Open())
+        {
+            context.DrawRectangle(new LinearGradientBrush(Tint(0.3), Tint(0.5), 60), null, new Rect(0, 0, 200, 200));
+            for (var i = 0; i < 4; i++)
+            {
+                var brush = new SolidColorBrush(Tint(0.65)) { Opacity = 0.45 };
+                var radius = 30 + random.Next(60);
+                context.DrawEllipse(brush, null, new Point(random.Next(200), random.Next(140)), radius, radius);
+            }
+            var text = new FormattedText(title, System.Globalization.CultureInfo.InvariantCulture, FlowDirection.LeftToRight, new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 22, Brushes.White, 1) { MaxTextWidth = 176 };
+            context.DrawText(text, new Point(12, 188 - text.Height));
+        }
+        var image = new DrawingImage(drawing);
+        image.Freeze();
+        return image;
     }
 
     /// <summary>The sample's "now": its discs are kept in the hour before it.</summary>
@@ -91,6 +148,7 @@ internal static class Sample
                 LeadOut = layout.LeadOut,
                 Result = result,
                 Accurate = standing != DiscStanding.ReadAgain,
+                Published = mbid is null ? "" : $"1997-{1 + title.Length % 12:00}-{10 + title.Length} · GB · Ada Records ADA-0{title.Length} · barcode 50123456789{title.Length} · CD",
             };
         }
         return new Library(null,
@@ -119,7 +177,7 @@ internal static class Sample
             if (request.RequestUri!.AbsolutePath.EndsWith("/v1/search", StringComparison.Ordinal))
             {
                 var album = asked.RootElement.TryGetProperty("album", out var a) ? a.GetString() ?? "" : "";
-                json = Search(album.Length > 0 ? album : "Summer Songs");
+                json = Search(album.Length > 0 ? album.Split(" - ")[0] : "Summer Songs");
             }
             else json = """{ "results": [], "licenses": { "musicbrainz": "CC0-1.0" } }""";
             return new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(json, Encoding.UTF8, "application/json") };
@@ -133,6 +191,7 @@ internal static class Sample
         string Release(string mbid, string title, string date, string country, string label, string catalog, string barcode, string media) => $$"""
             { "score": 0.97, "by": "text", "releases": [ { "mbid": "{{mbid}}", "title": "{{title}}", "artists": [ { "name": "Cy Trio", "join": "" } ],
               "date": "{{date}}", "country": "{{country}}", "status": "official", "label": "{{label}}", "catalog": "{{catalog}}", "barcode": "{{barcode}}",
+              "cover": { "front": {{(title.EndsWith("(Deluxe)", StringComparison.Ordinal) ? "false" : "true")}}, "url": "https://coverartarchive.org/release/{{mbid}}/front" },
               "media": [ {{media}} ] } ] }
             """;
         var name = JsonEncodedText.Encode(album).ToString();

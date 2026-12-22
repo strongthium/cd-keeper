@@ -17,6 +17,11 @@ public sealed class DriveSettings
     public List<KeyDisc> KeyDiscs { get; set; } = [];
 }
 
+/// <summary>When to ask which album a disc was, once it's kept: every time, only when it could be more than one (or
+/// music-id has none), or never. Whatever's answered, or if nothing is, the disc is kept, and the next one read.</summary>
+[JsonConverter(typeof(JsonStringEnumConverter<AskAlbum>))]
+public enum AskAlbum { Always, WhenUnsure, Never }
+
 /// <summary>
 /// CD Keeper's settings, in <c>%AppData%\cd-keeper\settings.json</c>. Every one has a default, so a missing file, or a
 /// missing value in it, is the defaults. The music-id key is kept protected for this Windows account (<see cref="Secrets"/>).
@@ -65,6 +70,10 @@ public sealed class Settings
     public string? MusicIdKeyProtected { get; set; }
     /// <summary>The longest side of the cover put in each file, in pixels; the whole one goes beside them as cover.jpg.</summary>
     public int CoverSize { get; set; } = 1200;
+    /// <summary>Whether the rest of a release's art goes in each file too: its back, its booklet, the disc.</summary>
+    public bool AllArt { get; set; } = true;
+    /// <summary>When to show the list of albums a disc could be, once it's done.</summary>
+    public AskAlbum AskAlbum { get; set; } = AskAlbum.Always;
     /// <summary>Countries to prefer when a disc was released in several, as ISO 3166 codes, such as CA or GB.</summary>
     public List<string> PreferredCountries { get; set; } = [];
 

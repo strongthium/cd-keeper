@@ -3,10 +3,11 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:Strongthium.CdKeeper.App"
         Title="Which album is this?"
-        Width="900" Height="740" MinWidth="700" MinHeight="520"
+        Width="1060" Height="780" MinWidth="860" MinHeight="560"
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False">
-  <!-- Picking what a kept disc is: one of the releases music-id finds for it (by its disc ID or its tracks' lengths, by
-       the album's name, or by a MusicBrainz address), or its details typed in. The files are then tagged again. -->
+  <!-- Picking what a kept disc is, once it's done or later: one of the albums music-id finds for it, with their covers, or
+       Manual, its details typed in beside what the disc itself says, with a cover searched for on its own. The files are
+       then tagged again. -->
   <Grid Margin="28,22,28,20">
     <Grid.RowDefinitions>
       <RowDefinition Height="Auto" />
@@ -21,44 +22,39 @@
     </StackPanel>
 
     <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="-12,16,0,12">
-      <RadioButton x:Name="FindTab" Style="{StaticResource Tab}" Tag="&#xE721;" GroupName="How" IsChecked="True" Content="Find it in music-id" Checked="How_Checked" />
-      <RadioButton x:Name="TypeTab" Style="{StaticResource Tab}" Tag="&#xE70F;" GroupName="How" Content="Type the details" Checked="How_Checked" />
+      <RadioButton x:Name="FindTab" Style="{StaticResource Tab}" Tag="&#xE93C;" GroupName="How" IsChecked="True" Content="Pick the album" Checked="How_Checked" />
+      <RadioButton x:Name="TypeTab" Style="{StaticResource Tab}" Tag="&#xE70F;" GroupName="How" Content="Manual" Checked="How_Checked" />
     </StackPanel>
 
-    <!-- Find it -->
+    <!-- Pick it -->
     <Grid x:Name="FindPanel" Grid.Row="2">
       <Grid.RowDefinitions>
         <RowDefinition Height="Auto" />
         <RowDefinition Height="Auto" />
         <RowDefinition Height="*" />
       </Grid.RowDefinitions>
-      <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="2*" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="3*" />
-          <ColumnDefinition Width="Auto" />
-        </Grid.ColumnDefinitions>
-        <TextBlock Text="Artist" VerticalAlignment="Center" Margin="0,0,10,0" />
-        <TextBox x:Name="ArtistBox" Grid.Column="1" KeyDown="Box_KeyDown" />
-        <TextBlock Grid.Column="2" Text="Album" VerticalAlignment="Center" Margin="16,0,10,0" />
-        <TextBox x:Name="AlbumBox" Grid.Column="3" KeyDown="Box_KeyDown" ToolTip="The album's name, or a MusicBrainz release's address" />
-        <Button x:Name="SearchButton" Grid.Column="4" Margin="10,0,0,0" Padding="16,6" Click="Search_Click">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="340" />
+      </Grid.ColumnDefinitions>
+      <DockPanel>
+        <Button x:Name="SearchButton" DockPanel.Dock="Right" Margin="10,0,0,0" Padding="16,6" Click="Search_Click">
           <StackPanel Orientation="Horizontal">
             <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="14" />
             <TextBlock Text="Search" Margin="8,0,0,0" />
           </StackPanel>
         </Button>
-      </Grid>
-      <TextBlock x:Name="FoundText" Grid.Row="1" Style="{StaticResource Caption}" Margin="0,10,0,10"
-                 Text="Or paste a MusicBrainz release's address in Album." />
+        <TextBox x:Name="SearchBox" KeyDown="Box_KeyDown" AutomationProperties.Name="Search for an album"
+                 ToolTip="An album's name, with or without its artist; or a MusicBrainz release's address" />
+      </DockPanel>
+      <TextBlock x:Name="FoundText" Grid.Row="1" Style="{StaticResource Caption}" Margin="0,10,0,10" />
       <ListBox x:Name="Choices" Grid.Row="2" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-               MouseDoubleClick="Choices_MouseDoubleClick">
+               MouseDoubleClick="Choices_MouseDoubleClick" SelectionChanged="Choices_SelectionChanged">
         <!-- The one picked is shaded, with the accent's bar beside it, as Windows' own lists show it. -->
         <ListBox.ItemContainerStyle>
           <Style TargetType="ListBoxItem">
             <Setter Property="Margin" Value="0,0,0,4" />
+            <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
             <Setter Property="Template">
               <Setter.Value>
                 <ControlTemplate TargetType="ListBoxItem">
@@ -87,8 +83,7 @@
         <ListBox.ItemTemplate>
           <DataTemplate DataType="{x:Type local:ChoiceRow}">
             <DockPanel Margin="4,8">
-              <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="20" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,14,0"
-                         Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+              <local:CoverView Cover="{Binding Cover}" Width="72" Height="72" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,14,0" />
               <StackPanel>
                 <TextBlock TextTrimming="CharacterEllipsis">
                   <Run Text="{Binding Title, Mode=OneWay}" FontWeight="SemiBold" /><Run Text="{Binding Artist, Mode=OneWay}" />
@@ -100,54 +95,202 @@
           </DataTemplate>
         </ListBox.ItemTemplate>
       </ListBox>
+
+      <!-- The one picked: its cover, everything published of it, and its tracks beside the disc's. -->
+      <ScrollViewer x:Name="PickedPanel" Grid.Column="1" Grid.RowSpan="3" Margin="24,0,0,0" VerticalScrollBarVisibility="Auto" Visibility="Hidden">
+        <StackPanel Margin="0,0,14,0">
+          <DockPanel>
+            <local:CoverView x:Name="PickedCover" Width="180" Height="180" DockPanel.Dock="Left" />
+            <Button Content="Other cover…" Padding="12,5" Margin="12,0,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Click="OtherCover_Click"
+                    ToolTip="It's this album, but with another cover, or a name of a song put right." />
+          </DockPanel>
+          <TextBlock x:Name="PickedTitle" Style="{StaticResource Heading}" TextWrapping="Wrap" Margin="0,12,0,0" />
+          <TextBlock x:Name="PickedArtist" TextWrapping="Wrap" />
+          <ItemsControl x:Name="PickedDetails" Margin="0,8,0,0">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <DockPanel Margin="0,1">
+                  <TextBlock Text="{Binding Name}" Style="{StaticResource Caption}" Width="96" DockPanel.Dock="Left" />
+                  <TextBlock Text="{Binding Value}" FontSize="12" TextWrapping="Wrap" />
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+          <DockPanel Margin="0,14,0,4">
+            <TextBlock Text="Album" Style="{StaticResource Caption}" Width="46" TextAlignment="Right" DockPanel.Dock="Right" />
+            <TextBlock Text="Disc" Style="{StaticResource Caption}" Width="46" TextAlignment="Right" DockPanel.Dock="Right" />
+            <TextBlock Text="Tracks" Style="{StaticResource Caption}" />
+          </DockPanel>
+          <ItemsControl x:Name="PickedTracks">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type local:TrackRow}">
+                <DockPanel Margin="0,1">
+                  <TextBlock Text="{Binding Number}" Style="{StaticResource Caption}" Width="24" DockPanel.Dock="Left" />
+                  <TextBlock Text="{Binding Expected}" Style="{StaticResource Caption}" FontWeight="{Binding ExpectedWeight}" Width="46" TextAlignment="Right" DockPanel.Dock="Right" />
+                  <TextBlock Text="{Binding Length}" FontSize="12" Width="46" TextAlignment="Right" DockPanel.Dock="Right" />
+                  <TextBlock Text="{Binding Title}" FontSize="12" TextTrimming="CharacterEllipsis" ToolTip="{Binding Title}" />
+                </DockPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </StackPanel>
+      </ScrollViewer>
     </Grid>
 
-    <!-- Type it -->
+    <!-- Manual -->
     <Grid x:Name="TypePanel" Grid.Row="2" Visibility="Collapsed">
-      <Grid.RowDefinitions>
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="Auto" />
-        <RowDefinition Height="*" />
-      </Grid.RowDefinitions>
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="340" />
+      </Grid.ColumnDefinitions>
       <Grid>
-        <Grid.ColumnDefinitions>
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-          <ColumnDefinition Width="Auto" />
-          <ColumnDefinition Width="*" />
-        </Grid.ColumnDefinitions>
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
         </Grid.RowDefinitions>
-        <TextBlock Text="Album" VerticalAlignment="Center" Margin="0,0,10,0" />
-        <TextBox x:Name="TypedAlbum" Grid.Column="1" />
-        <TextBlock Grid.Column="2" Text="Artist" VerticalAlignment="Center" Margin="16,0,10,0" />
-        <TextBox x:Name="TypedArtist" Grid.Column="3" />
-        <TextBlock Grid.Row="1" Text="Year" VerticalAlignment="Center" Margin="0,8,10,0" />
-        <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
-          <TextBox x:Name="TypedYear" Width="80" />
-          <TextBlock Text="Disc" VerticalAlignment="Center" Margin="16,0,10,0" />
-          <TextBox x:Name="TypedDisc" Width="50" Text="1" />
-          <TextBlock Text="of" VerticalAlignment="Center" Margin="8,0" />
-          <TextBox x:Name="TypedDiscs" Width="50" Text="1" />
-        </StackPanel>
+        <Grid>
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+            <ColumnDefinition Width="Auto" />
+            <ColumnDefinition Width="*" />
+          </Grid.ColumnDefinitions>
+          <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+          </Grid.RowDefinitions>
+          <TextBlock Text="Album" VerticalAlignment="Center" Margin="0,0,10,0" />
+          <TextBox x:Name="TypedAlbum" Grid.Column="1" AutomationProperties.Name="Album" />
+          <TextBlock Grid.Column="2" Text="Artist" VerticalAlignment="Center" Margin="16,0,10,0" />
+          <TextBox x:Name="TypedArtist" Grid.Column="3" AutomationProperties.Name="Artist" />
+          <TextBlock Grid.Row="1" Text="Year" VerticalAlignment="Center" Margin="0,8,10,0" />
+          <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="0,8,0,0">
+            <TextBox x:Name="TypedYear" Width="70" AutomationProperties.Name="Year" />
+            <TextBlock Text="Disc" VerticalAlignment="Center" Margin="16,0,10,0" />
+            <TextBox x:Name="TypedDisc" Width="44" Text="1" AutomationProperties.Name="Disc number" />
+            <TextBlock Text="of" VerticalAlignment="Center" Margin="8,0" />
+            <TextBox x:Name="TypedDiscs" Width="44" Text="1" AutomationProperties.Name="Number of discs" />
+          </StackPanel>
+        </Grid>
+        <DockPanel Grid.Row="1" Margin="0,12,0,8">
+          <Button x:Name="PasteButton" DockPanel.Dock="Right" Content="Paste song names" Padding="12,5" Margin="16,0,0,0" Click="Paste_Click"
+                  ToolTip="Copy the list of songs from a web page, or from anywhere, one a line, and paste it here." />
+          <TextBlock x:Name="TypedHint" Style="{StaticResource Caption}" VerticalAlignment="Center"
+                     Text="Where each song starts and how long it is come from the disc. Enter goes to the next one. An artist only where it isn't the album's." />
+        </DockPanel>
+        <Grid Grid.Row="2" Margin="0,0,4,4">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="30" />
+            <ColumnDefinition Width="58" />
+            <ColumnDefinition Width="58" />
+            <ColumnDefinition Width="3*" />
+            <ColumnDefinition Width="2*" />
+          </Grid.ColumnDefinitions>
+          <TextBlock Text="#" Style="{StaticResource Caption}" />
+          <TextBlock Grid.Column="1" Text="Starts" Style="{StaticResource Caption}" />
+          <TextBlock Grid.Column="2" Text="Length" Style="{StaticResource Caption}" />
+          <TextBlock Grid.Column="3" Text="Song" Style="{StaticResource Caption}" />
+          <TextBlock Grid.Column="4" Text="Artist" Style="{StaticResource Caption}" Margin="8,0,0,0" />
+        </Grid>
+        <ScrollViewer Grid.Row="3" VerticalScrollBarVisibility="Visible">
+          <ItemsControl x:Name="TypedTracks" Focusable="False">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate DataType="{x:Type local:TypedTrack}">
+                <Grid Margin="0,0,4,4">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="30" />
+                    <ColumnDefinition Width="58" />
+                    <ColumnDefinition Width="58" />
+                    <ColumnDefinition Width="3*" />
+                    <ColumnDefinition Width="2*" />
+                  </Grid.ColumnDefinitions>
+                  <TextBlock Text="{Binding Number}" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="1" Text="{Binding Start}" Style="{StaticResource Muted}" VerticalAlignment="Center" />
+                  <TextBlock Grid.Column="2" Text="{Binding Length}" VerticalAlignment="Center" />
+                  <TextBox Grid.Column="3" Text="{Binding Title, UpdateSourceTrigger=PropertyChanged}" Tag="Title" PreviewKeyDown="Typed_KeyDown" DataObject.Pasting="Typed_Pasting"
+                           AutomationProperties.Name="{Binding TitleName}" />
+                  <TextBox Grid.Column="4" Text="{Binding Artist, UpdateSourceTrigger=PropertyChanged}" Tag="Artist" PreviewKeyDown="Typed_KeyDown" Margin="8,0,0,0"
+                           AutomationProperties.Name="{Binding ArtistName}" />
+                </Grid>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
       </Grid>
-      <TextBlock Grid.Row="1" Style="{StaticResource Caption}" Margin="0,10,0,10"
-                 Text="Each track's title, and its artist where it isn't the album's (on a compilation, say). A track left blank is named Track and its number." />
-      <DataGrid x:Name="TypedTracks" Grid.Row="2" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False"
-                CanUserReorderColumns="False" HeadersVisibility="Column" GridLinesVisibility="None">
-        <DataGrid.Columns>
-          <DataGridTextColumn Header="#" Binding="{Binding Number}" IsReadOnly="True" Width="44" />
-          <DataGridTextColumn Header="Title" Binding="{Binding Title}" Width="3*" />
-          <DataGridTextColumn Header="Artist, if not the album's" Binding="{Binding Artist}" Width="2*" />
-        </DataGrid.Columns>
-      </DataGrid>
+
+      <!-- Its cover, found on its own: any album's will do, whatever its tracks. -->
+      <Grid Grid.Column="1" Margin="24,0,0,0">
+        <Grid.RowDefinitions>
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="Auto" />
+          <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <DockPanel>
+          <local:CoverView x:Name="TypedCover" Width="150" Height="150" DockPanel.Dock="Left" />
+          <StackPanel Margin="14,0,0,0">
+            <TextBlock Text="Cover" Style="{StaticResource Heading}" />
+            <TextBlock x:Name="TypedCoverText" Style="{StaticResource Caption}" Margin="0,2,0,8" />
+            <Button Content="From a file…" Padding="12,5" HorizontalAlignment="Stretch" Click="CoverFile_Click" />
+            <Button x:Name="NoCoverButton" Content="No cover" Padding="12,5" Margin="0,6,0,0" HorizontalAlignment="Stretch" Click="NoCover_Click" />
+          </StackPanel>
+        </DockPanel>
+        <DockPanel Grid.Row="1" Margin="0,14,0,0">
+          <Button x:Name="CoverSearchButton" DockPanel.Dock="Right" Margin="8,0,0,0" Padding="12,6" Click="CoverSearch_Click" AutomationProperties.Name="Search for a cover">
+            <TextBlock Text="&#xE721;" Style="{StaticResource Icon}" FontSize="14" />
+          </Button>
+          <TextBox x:Name="CoverSearchBox" KeyDown="CoverBox_KeyDown" AutomationProperties.Name="Cover to search for"
+                   ToolTip="An album's name, with or without its artist. It needn't be this one." />
+        </DockPanel>
+        <TextBlock x:Name="CoverFoundText" Grid.Row="2" Style="{StaticResource Caption}" Margin="0,8,0,8" Text="Search for a cover by album or artist and album, then click one. It needn't have the same songs." />
+        <ListBox x:Name="CoverChoices" Grid.Row="3" Background="Transparent" BorderThickness="0" ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="CoverChoices_SelectionChanged">
+          <ListBox.ItemsPanel>
+            <ItemsPanelTemplate>
+              <WrapPanel />
+            </ItemsPanelTemplate>
+          </ListBox.ItemsPanel>
+          <ListBox.ItemContainerStyle>
+            <Style TargetType="ListBoxItem">
+              <Setter Property="AutomationProperties.Name" Value="{Binding Title}" />
+              <Setter Property="ToolTip" Value="{Binding Tip}" />
+              <Setter Property="Template">
+                <Setter.Value>
+                  <ControlTemplate TargetType="ListBoxItem">
+                    <Border x:Name="Back" Background="Transparent" CornerRadius="6" Padding="5" BorderThickness="2" BorderBrush="Transparent">
+                      <ContentPresenter />
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Back" Property="Background" Value="{DynamicResource SubtleFillColorSecondaryBrush}" />
+                      </Trigger>
+                      <Trigger Property="IsSelected" Value="True">
+                        <Setter TargetName="Back" Property="BorderBrush" Value="{DynamicResource AccentFillColorDefaultBrush}" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </Setter.Value>
+              </Setter>
+            </Style>
+          </ListBox.ItemContainerStyle>
+          <ListBox.ItemTemplate>
+            <DataTemplate DataType="{x:Type local:CoverRow}">
+              <StackPanel Width="84">
+                <local:CoverView Cover="{Binding Cover}" Width="84" Height="84" />
+                <TextBlock Text="{Binding Title}" FontSize="11" TextTrimming="CharacterEllipsis" Margin="0,4,0,0" />
+                <TextBlock Text="{Binding Artist}" FontSize="11" TextTrimming="CharacterEllipsis" Style="{StaticResource Muted}" />
+              </StackPanel>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </Grid>
     </Grid>
 
     <DockPanel Grid.Row="3" Margin="0,16,0,0">
-      <Button DockPanel.Dock="Right" Content="Cancel" Padding="16,6" Margin="8,0,0,0" IsCancel="True" />
-      <Button x:Name="TagButton" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Content="Tag the disc as this album" Click="Tag_Click" />
+      <Button x:Name="LaterButton" DockPanel.Dock="Right" Content="Cancel" Padding="16,6" Margin="8,0,0,0" IsCancel="True" Click="Later_Click" />
+      <Button x:Name="TagButton" DockPanel.Dock="Right" Style="{DynamicResource AccentButtonStyle}" Padding="16,6" Content="Tag it as this album" Click="Tag_Click" />
+      <Button x:Name="NoneButton" DockPanel.Dock="Left" Content="It's none of these" Padding="16,6" Margin="0,0,16,0" Click="None_Click" />
       <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,16,0" Style="{StaticResource Muted}" />
     </DockPanel>
   </Grid>

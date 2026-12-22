@@ -76,6 +76,17 @@ public sealed class AlbumTests : IDisposable
     }
 
     [Fact]
+    public void An_albums_cover_from_another_release_of_it_has_smaller_sizes_too()
+    {
+        const string group = "https://coverartarchive.org/release-group/22222222-0000-4000-8000-000000000200/front";
+        var answer = Answer.Replace("\"front\": true", $"\"front\": false, \"group_url\": \"{group}\"", StringComparison.Ordinal);
+        var album = ReleaseTags.FromDiscAnswer(JsonDocument.Parse(answer).RootElement, "aVnMw44UmSVZmGT.aPAXe.3uJAY-").Single().Album;
+        Assert.Equal(group, album.CoverUrl);
+        Assert.Equal([250, 500, 1200], album.CoverSizes.Keys.Order());
+        Assert.Equal(group + "-1200", album.CoverSizes[1200]);
+    }
+
+    [Fact]
     public void Tags_are_named_as_Picard_names_them()
     {
         var album = Album();
@@ -179,6 +190,36 @@ public sealed class AlbumTests : IDisposable
     private static readonly byte[] Jpeg = [0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0x04, 0xB0, 0x04, 0xB0, 3, .. new byte[9], 0xFF, 0xD9];
 
     [Fact]
+    public async Task The_rest_of_a_releases_art_goes_in_the_files_named_by_what_it_shows()
+    {
+        const string Mbid = "22222222-0000-4000-8000-000000000100";
+        var list = $$"""
+            { "images": [
+              { "front": true, "types": ["Front"], "image": "http://coverartarchive.org/release/{{Mbid}}/1.jpg", "thumbnails": { "1200": "http://coverartarchive.org/release/{{Mbid}}/1-1200.jpg" } },
+              { "front": false, "types": ["Back", "Spine"], "image": "http://coverartarchive.org/release/{{Mbid}}/2.jpg", "thumbnails": { "500": "http://coverartarchive.org/release/{{Mbid}}/2-500.jpg", "1200": "http://coverartarchive.org/release/{{Mbid}}/2-1200.jpg" } },
+              { "front": false, "types": ["Booklet"], "image": "http://coverartarchive.org/release/{{Mbid}}/3.jpg", "thumbnails": { "500": "http://coverartarchive.org/release/{{Mbid}}/3-500.jpg" } },
+              { "front": false, "types": ["Booklet"], "image": "http://coverartarchive.org/release/{{Mbid}}/4.jpg", "thumbnails": { "500": "http://coverartarchive.org/release/{{Mbid}}/4-500.jpg" } },
+              { "front": false, "types": ["Medium"], "image": "http://coverartarchive.org/release/{{Mbid}}/5.jpg", "thumbnails": {} },
+              { "front": false, "types": ["Medium", "Raw/Unedited"], "image": "http://coverartarchive.org/release/{{Mbid}}/6.jpg", "thumbnails": {} },
+              { "front": false, "types": ["Obi"], "image": "http://elsewhere.example/7.jpg", "thumbnails": {} } ] }
+            """;
+        var asked = new List<string>();
+        var web = new FakeWeb(request =>
+        {
+            lock (asked) asked.Add(request.RequestUri!.AbsoluteUri);
+            return new HttpResponseMessage(HttpStatusCode.OK) { Content = request.RequestUri!.AbsolutePath.EndsWith(Mbid, StringComparison.Ordinal) ? new StringContent(list) : new ByteArrayContent(Jpeg) };
+        });
+        var art = await new CoverClient(new HttpClient(web), folder).OthersAsync(Mbid, 800, TestContext.Current.CancellationToken);
+        Assert.Equal([(4, "Back"), (5, "Booklet"), (5, "Booklet 2"), (6, "Disc")], art.Select(a => (a.Type, a.Name)));
+        // At the size nearest the setting, and only from the Archive, over https.
+        Assert.Contains($"https://coverartarchive.org/release/{Mbid}/2-500.jpg", asked);
+        Assert.All(asked, a => Assert.StartsWith("https://coverartarchive.org/", a));
+        var pictures = (new Cover(Jpeg, Jpeg) { Others = art }).Pictures().ToList();
+        Assert.Equal([3, 4, 5, 5, 6], pictures.Select(p => (int)p.Data[3]));
+        Assert.Null(Cover.Of("not a picture"u8.ToArray()));
+    }
+
+    [Fact]
     public async Task A_cover_is_fetched_once_at_the_size_wanted()
     {
         var web = new FakeWeb(request => request.RequestUri!.ToString().EndsWith("/front-500") || request.RequestUri.ToString().EndsWith("/front")
@@ -190,6 +231,9 @@ public sealed class AlbumTests : IDisposable
         Assert.Equal(["/front", "/front-500"], web.Asked.Select(a => a.Url[a.Url.LastIndexOf('/')..]));
         await covers.GetAsync(Album(), 800, TestContext.Current.CancellationToken);
         Assert.Equal(2, web.Asked.Count);   // kept, not fetched again
+        await covers.GetAsync(Album(), 1200, TestContext.Current.CancellationToken);
+        Assert.EndsWith("/front-1200", web.Asked[^1].Url);   // not there: the next size down, not the whole image
+        Assert.Equal(3, web.Asked.Count);
         Assert.Null(await covers.GetAsync(Album() with { CoverUrl = null }, 800, TestContext.Current.CancellationToken));
     }
 
@@ -253,7 +297,8 @@ public sealed class CheckLaterTests : IDisposable
         var written = AlbumWriter.Write(new RipAudio(rip), drive, rip, album, null, new Settings { MusicFolder = folder }, null, TestContext.Current.CancellationToken);
 
         var entries = new[] { CheckingTests.EntryFor(disc) };
-        var fromFiles = CtdbCheck.Check(new AlbumAudio(info.Layout, written.Files), entries);
+        using var filed = new FiledAudio(info.Layout, written.Files, Path.Combine(folder, "check.audio"));
+        var fromFiles = CtdbCheck.Check(filed, entries);
         Assert.True(fromFiles.Accurate);
         var fromRead = CtdbCheck.Check(new RipAudio(rip), entries);
         Assert.Equal(fromRead.Tracks, fromFiles.Tracks);

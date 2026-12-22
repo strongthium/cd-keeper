@@ -39,13 +39,20 @@ public sealed class DiscJob(ICdDrive drive)
     /// <summary>What happened, in a line.</summary>
     public string Message { get; internal set; } = "";
     public DiscRecord? Record { get; internal set; }
+    /// <summary>What music-id says is on the disc, while it's read: the album it's most likely to be, with its tracks and
+    /// how long each should be.</summary>
+    public AlbumTags? Expected { get; internal set; }
+    /// <summary>What checking found, by track number: how many people's copies in CTDB the track matches, 0 when it
+    /// matches none. Empty until the disc is checked, and when CTDB doesn't have it.</summary>
+    public IReadOnlyDictionary<int, int> Checks { get; internal set; } = new Dictionary<int, int>();
     /// <summary>The table of contents of the disc looked at, audio or not.</summary>
     internal DiscLayout? Looked { get; set; }
 
     /// <summary>A disc on its way as given, for the sample's pictures: nothing is read.</summary>
     public static DiscJob Shown(ICdDrive drive, DateTimeOffset started, Stage stage, string title, string artist, string message, double? done = null,
-        double speed = 0, DiscInfo? disc = null, DiscRecord? record = null) =>
-        new(drive) { Started = started, Stage = stage, Title = title, Artist = artist, Message = message, Done = done, Speed = speed, Disc = disc, Record = record };
+        double speed = 0, DiscInfo? disc = null, DiscRecord? record = null, AlbumTags? expected = null,
+        IReadOnlyDictionary<int, int>? checks = null) =>
+        new(drive) { Started = started, Stage = stage, Title = title, Artist = artist, Message = message, Done = done, Speed = speed, Disc = disc, Record = record, Expected = expected, Checks = checks ?? new Dictionary<int, int>() };
 
     /// <summary>How long the read has left, from how far it's got and how fast it goes; null when it can't say.</summary>
     public TimeSpan? Left => Stage is Stage.Reading or Stage.ReadingAgain && Done is > 0 and < 1 && Speed > 0 && Disc is { } disc
@@ -122,7 +129,7 @@ public sealed class Keeper : IDisposable
     public void Start()
     {
         foreach (var drive in drives) Watch(drive);
-        recheck = new Timer(_ => _ = RecheckAsync(), null, TimeSpan.FromSeconds(30), TimeSpan.FromHours(6));
+        recheck = new Timer(_ => _ = AgainAsync(), null, TimeSpan.FromSeconds(30), TimeSpan.FromHours(6));
     }
 
     /// <summary>
@@ -254,8 +261,9 @@ public sealed class Keeper : IDisposable
             if (settings.CheckCtdb) _ = ctdb.LookupAsync(disc.Layout, cancel);
             _ = identify.ContinueWith(t =>
             {
-                if (t.IsCompletedSuccessfully && t.Result.FirstOrDefault() is { } best)
+                if (t.IsCompletedSuccessfully && Pick(t.Result, disc, settings) is { } best)
                 {
+                    job.Expected = best.Album;
                     job.Title = best.Album.Title;
                     job.Artist = best.Album.Artist;
                     Say(job);
@@ -266,6 +274,7 @@ public sealed class Keeper : IDisposable
             var options = new ReadOptions
             {
                 ReadOffset = offset.Use,
+                CheckFirst = true,
                 RereadLimit = settings.RereadLimit,
                 RereadTime = TimeSpan.FromMinutes(settings.DiscTimeLimitMinutes),
             };
@@ -287,12 +296,13 @@ public sealed class Keeper : IDisposable
                     Say(job, Stage.Checking, "Checking against CTDB", null);
                     verification = await DiscVerifier.VerifyAsync(drive, rip, ctdb, options, progress, cancel, learn: !offset.Known);
                     store.LearnOffset(drive, disc.DiscId, verification.Offsets);
+                    if (verification is { NeedsSecureRead: false, Check: { } check }) job.Checks = check.Tracks.ToDictionary(t => t.Number, t => t.Confidence);
                 }
                 rip.DriveOffset = store.Offset(drive);
                 if (verification is null || verification.NeedsSecureRead)
                 {
                     // Nothing to check it against: every sector is read a second time and compared instead.
-                    Say(job, Stage.ReadingAgain, verification?.Lookup.Problem ?? "CTDB doesn't have this disc: reading it again to compare", 0);
+                    Say(job, Stage.ReadingAgain, verification?.Lookup.Problem ?? (verification?.AnotherPressing == true ? "CTDB has other versions of this disc: reading it again to compare" : "CTDB doesn't have this disc: reading it again to compare"), 0);
                     await Task.Run(() => DiscRipper.MakeSecure(drive, rip, options, progress, cancel), cancel);
                 }
                 Eject(drive, settings);
@@ -342,6 +352,10 @@ public sealed class Keeper : IDisposable
         Changed?.Invoke(job);
     }
 
+    /// <summary>The release a disc most likely is, the other discs kept taken into account.</summary>
+    private DiscMatch? Pick(IReadOnlyList<DiscMatch> matches, DiscInfo disc, Settings settings) =>
+        ReleasePicker.Pick(matches, disc, disc.Catalog, disc.Isrcs, settings.PreferredCountries, a => library.Completes(a, disc.DiscId));
+
     private async Task<List<DiscMatch>> IdentifyAsync(DiscInfo disc, Settings settings, CancellationToken cancel)
     {
         if (settings.MusicIdUri is not { } address) return [];
@@ -362,18 +376,23 @@ public sealed class Keeper : IDisposable
             finally
             {
                 pending.Rip.Dispose();
-                // The work folder goes too, once nothing is in it.
-                try
-                {
-                    var work = Path.Combine(pending.Settings.MusicFolder, ".cd-keeper");
-                    if (Directory.Exists(work) && !Directory.EnumerateFileSystemEntries(work).Any()) Directory.Delete(work);
-                }
-                catch (IOException)
-                {
-                    // Another drive's disc is in it now.
-                }
+                TidyWorkFolder(pending.Settings);
                 Interlocked.Decrement(ref toWrite);
             }
+        }
+    }
+
+    /// <summary>The work folder goes too, once nothing is in it.</summary>
+    private static void TidyWorkFolder(Settings settings)
+    {
+        try
+        {
+            var work = Path.Combine(settings.MusicFolder, ".cd-keeper");
+            if (Directory.Exists(work) && !Directory.EnumerateFileSystemEntries(work).Any()) Directory.Delete(work);
+        }
+        catch (IOException)
+        {
+            // Another drive's disc is in it now.
         }
     }
 
@@ -397,14 +416,18 @@ public sealed class Keeper : IDisposable
             }
             var codes = new DiscInfo(rip.Disc.Layout, rip.Disc.CdText, rip.Codes.Catalog ?? rip.Disc.Catalog,
                 rip.Codes.Isrcs.Count > 0 ? rip.Codes.Isrcs : rip.Disc.Isrcs);
-            var pick = ReleasePicker.Pick(matches, codes, codes.Catalog, codes.Isrcs, settings.PreferredCountries);
-            var album = pick?.Album ?? ReleaseTags.Unknown(codes);
+            var pick = Pick(matches, codes, settings);
+            var earlier = library.Find(rip.Disc.DiscId);
+            // Read again: what the owner said it is stays, and the cover they gave it.
+            var own = earlier is { ByHand: true } ? await SaidAsync(earlier, matches, codes, settings, cancel) : null;
+            var album = own ?? pick?.Album ?? ReleaseTags.Unknown(codes);
+            job.Expected = album;
             job.Title = album.Title;
             job.Artist = album.Artist;
-            var cover = pick is null ? null : await covers.GetAsync(album, settings.CoverSize, cancel);
+            var cover = (own is not null && earlier!.Files.Count > 0 && earlier.Files.All(File.Exists) ? await Task.Run(() => Retagger.Art(earlier.Files), cancel) : null)
+                ?? await covers.GetAsync(album, settings.CoverSize, cancel, settings.AllArt);
             Say(job, Stage.Writing, "Writing the files", null);
             WrittenAlbum written;
-            var earlier = library.Find(rip.Disc.DiscId);
             await filing.WaitAsync(cancel);
             try
             {
@@ -419,7 +442,7 @@ public sealed class Keeper : IDisposable
             }
 
             var unverified = rip.Unverified.Count;
-            var accurate = unverified == 0 && (verification?.Accurate == true || (rip.ReadTwice && verification?.Check is null));
+            var accurate = unverified == 0 && (verification?.Accurate == true || (rip.ReadTwice && verification?.NeedsSecureRead != false));
             var standing = !accurate ? DiscStanding.ReadAgain : album.Identified ? DiscStanding.Kept : DiscStanding.NeedsTags;
             var result = Result(rip, verification, unverified, album, asked);
             var record = new DiscRecord
@@ -441,11 +464,15 @@ public sealed class Keeper : IDisposable
                 Indexes = rip.Codes.Indexes.ToDictionary(p => $"{p.Key.Track}.{p.Key.Index}", p => p.Value),
                 Result = result,
                 Accurate = accurate,
+                ByHand = own is not null,
+                Published = album.Identified ? album.Published : "",
+                Choices = matches.Where(m => m.By == "discid").Select(m => (m.Album.ReleaseMbid, m.Album.DiscNumber)).Distinct().Count(),
             };
             if (earlier is not null) library.Replace(earlier, record);
             else library.Put(record);
             job.Record = record;
             Say(job, Stage.Done, result + (written.SetAside ? " A copy was already there: this one is beside it." : ""), 1);
+            await GatherAsync(record, cancel);
         }
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
@@ -455,6 +482,27 @@ public sealed class Keeper : IDisposable
         {
             Say(job, Stage.Failed, $"Not written: {exception.Message}", null);
         }
+    }
+
+    /// <summary>The album the owner said a disc is, when it was kept before: the release they picked, or what they typed.
+    /// Null when neither can be had any more.</summary>
+    private async Task<AlbumTags?> SaidAsync(DiscRecord earlier, List<DiscMatch> matches, DiscInfo disc, Settings settings, CancellationToken cancel)
+    {
+        var filed = earlier.Files.Count > 0 && earlier.Files.All(File.Exists) ? Retagger.Tagged(earlier.Files, disc) : null;
+        if (earlier.ReleaseMbid is { } mbid)
+        {
+            if (matches.FirstOrDefault(m => m.Album.ReleaseMbid == mbid && m.Album.DiscNumber == earlier.DiscNumber) is { } match) return filed is null ? match.Album : ReleaseTags.Edited(match.Album, filed);
+            try
+            {
+                if (settings.MusicIdUri is { } address && await new MusicIdClient(http, address, settings.MusicIdKey).ReleaseAsync(mbid, cancel) is { } release
+                    && release.Tags(earlier.DiscNumber, disc.DiscId) is { } album) return filed is null ? album : ReleaseTags.Edited(album, filed);
+            }
+            catch (MusicIdException)
+            {
+                // The files say it too.
+            }
+        }
+        return filed is null ? null : filed with { ReleaseMbid = earlier.ReleaseMbid };
     }
 
     /// <summary>What's left of a disc's earlier read once this one is written: its files, cue sheet and log where this
@@ -473,12 +521,13 @@ public sealed class Keeper : IDisposable
 
     private static string Result(DiscRip rip, Verification? verification, int unverified, AlbumTags album, string asked)
     {
+        var mended = verification?.Repaired.Count ?? 0;
         var how = unverified > 0
             ? $"{unverified} sectors never read the same twice: read it again."
             : verification?.Check is { Accurate: true } check
-                ? $"Every track matches CTDB ({check.Tracks.Min(t => t.Confidence)})."
-                : verification?.Check is { } some
-                    ? $"{some.Tracks.Count(t => !t.Accurate)} tracks don't match CTDB: read it again."
+                ? $"Every track matches CTDB ({check.Tracks.Min(t => t.Confidence)})." + (mended > 0 ? $" {mended} of them repaired." : "")
+                : verification is { Check: { } some, AnotherPressing: false }
+                    ? $"{some.Tracks.Count(t => !t.Accurate)} {(some.Tracks.Count(t => !t.Accurate) == 1 ? "track doesn't" : "tracks don't")} match CTDB: read it again."
                     : rip.ReadTwice ? "Read twice, the same." : "Read once.";
         // Nothing to line it up with: every sample is there, but the tracks may start a few hundredths of a second out.
         if (verification?.Check is null && rip.DriveOffset is { Known: false }) how += " Its drive's read offset isn't known yet.";
@@ -487,6 +536,19 @@ public sealed class Keeper : IDisposable
     }
 
     // ---- Tagging later ----
+
+    private async Task AgainAsync()
+    {
+        try
+        {
+            await CheckKeptAsync();
+            await RecheckAsync();
+        }
+        catch (OperationCanceledException)
+        {
+            // CD Keeper is closing.
+        }
+    }
 
     /// <summary>Asks music-id again about every kept disc it didn't know, and tags those it knows now. Returns how many.</summary>
     public async Task<int> RecheckAsync()
@@ -501,9 +563,9 @@ public sealed class Keeper : IDisposable
             {
                 var disc = record.Disc;
                 var matches = await client.DiscAsync(disc.MusicBrainzToc, record.DiscId, stopping.Token);
-                if (ReleasePicker.Pick(matches, disc, record.Catalog, record.Isrcs, settings.PreferredCountries) is not { } pick) continue;
+                if (Pick(matches, disc, settings) is not { } pick) continue;
                 if (record.Files.Any(f => !File.Exists(f))) continue;
-                var cover = await covers.GetAsync(pick.Album, settings.CoverSize, stopping.Token);
+                var cover = await covers.GetAsync(pick.Album, settings.CoverSize, stopping.Token, settings.AllArt);
                 await ApplyAsync(record, pick.Album, cover, "Tagged later, from music-id.", byHand: false, stopping.Token);
                 tagged++;
             }
@@ -512,7 +574,93 @@ public sealed class Keeper : IDisposable
                 // music-id isn't there, or a file is in use: next time.
             }
         }
+        foreach (var record in library.All.Where(r => r.DiscTotal > 1).DistinctBy(r => r.ReleaseMbid))
+        {
+            tagged += await GatherAsync(record, stopping.Token);
+        }
         return tagged;
+    }
+
+    /// <summary>How close together discs have to have been kept to be taken for one set's.</summary>
+    private static readonly TimeSpan SameSitting = TimeSpan.FromDays(1);
+
+    /// <summary>
+    /// Tags again the discs kept with this one that are its set's, but were tagged as the same disc sold on its own: the
+    /// first of a set can look like either until another disc of it is put in. A disc whose own barcode says which it is
+    /// stays, and so does one picked by hand. Returns how many were tagged again.
+    /// </summary>
+    private async Task<int> GatherSetAsync(DiscRecord one, CancellationToken cancel)
+    {
+        var settings = store.Settings;
+        if (one.DiscTotal < 2 || one.ReleaseMbid is not { } mbid || settings.MusicIdUri is not { } address) return 0;
+        if (library.DiscsOf(mbid).Count >= one.DiscTotal) return 0;
+        var client = new MusicIdClient(http, address, settings.MusicIdKey);
+        var tagged = 0;
+        foreach (var record in library.All.Where(r => !r.ByHand && r.ReleaseMbid is not null && r.ReleaseMbid != mbid && (r.When - one.When).Duration() < SameSitting))
+        {
+            var matches = await client.DiscAsync(record.Disc.MusicBrainzToc, record.DiscId, cancel);
+            if (Pick(matches, record.Disc, settings) is not { By: "discid" } pick || pick.Album.ReleaseMbid != mbid || record.Files.Any(f => !File.Exists(f))) continue;
+            var cover = await covers.GetAsync(pick.Album, settings.CoverSize, cancel, settings.AllArt);
+            await ApplyAsync(record, pick.Album, cover, $"Tagged again, as disc {pick.Album.DiscNumber} of the set it was kept with.", byHand: false, cancel);
+            tagged++;
+        }
+        return tagged;
+    }
+
+    /// <summary>
+    /// Checks the files of the discs to be read again against CTDB, without their discs: CTDB may have come to have more
+    /// people's reads of them, or an earlier CD Keeper not have looked at every pressing. Those that match are kept like
+    /// any other. One that didn't match is checked again after a week, or <paramref name="now"/>. Returns how many
+    /// matched.
+    /// </summary>
+    public async Task<int> CheckKeptAsync(bool now = false)
+    {
+        var settings = store.Settings;
+        var cancel = stopping.Token;
+        var right = 0;
+        if (!settings.CheckCtdb) return 0;
+        foreach (var record in library.All.Where(r => r.Standing == DiscStanding.ReadAgain && (now || !(r.CheckedAgain > DateTimeOffset.Now.AddDays(-7)))))
+        {
+            try
+            {
+                if (record.Files.Any(f => !File.Exists(f))) continue;
+                var layout = record.Layout;
+                var lookup = await ctdb.LookupAsync(layout, cancel);
+                if (lookup.Answer == CtdbAnswer.Unavailable) continue;
+                var check = lookup.Answer != CtdbAnswer.Found ? null : await Task.Run(() =>
+                {
+                    using var audio = new FiledAudio(layout, record.Files, Path.Combine(settings.MusicFolder, ".cd-keeper", $"check-{record.DiscId[..8].Replace('.', '_')}.audio"));
+                    return CtdbCheck.Compare(audio, lookup.Entries, cancel);
+                }, cancel);
+                var updated = record.Copy();
+                updated.CheckedAgain = DateTimeOffset.Now;
+                if (check is { Accurate: true })
+                {
+                    await filing.WaitAsync(cancel);
+                    try
+                    {
+                        await Task.Run(() => Retagger.SetChecked(record.Files, [.. check.Tracks.Select(t => t.Confidence)], check.DiscConfidence,
+                            $"Checked again from the files, {updated.CheckedAgain:yyyy-MM-dd HH:mm zzz}: every track matches CTDB ({check.Tracks.Min(t => t.Confidence)} people's copies)."), cancel);
+                    }
+                    finally
+                    {
+                        filing.Release();
+                    }
+                    updated.Accurate = true;
+                    updated.Standing = record.ReleaseMbid is not null || record.ByHand ? DiscStanding.Kept : DiscStanding.NeedsTags;
+                    updated.Result = $"Every track matches CTDB ({check.Tracks.Min(t => t.Confidence)})." + record.Result[HowRead(record.Result).Length..];
+                    right++;
+                }
+                // Tagged again, or read again, meanwhile: that record stands.
+                if (library.All.Contains(record)) library.Replace(record, updated);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // A file is in use, or damaged: next time.
+            }
+        }
+        TidyWorkFolder(settings);
+        return right;
     }
 
     /// <summary>
@@ -520,21 +668,94 @@ public sealed class Keeper : IDisposable
     /// the album's folder, with the album's cover when it has one. music-id isn't asked about it again. Returns the
     /// disc's new record; a file that has gone, or is in use, is an <see cref="IOException"/>.
     /// </summary>
-    public async Task<DiscRecord> RetagAsync(DiscRecord record, AlbumTags album, CancellationToken cancel = default)
+    /// <param name="picked">A cover of the owner's own, in the place of the album's.</param>
+    /// <param name="noCover">The cover the files have isn't this album's: they go without one.</param>
+    public async Task<DiscRecord> RetagAsync(DiscRecord record, AlbumTags album, CancellationToken cancel = default, Cover? picked = null, bool noCover = false)
     {
         if (record.Files.FirstOrDefault(f => !File.Exists(f)) is { } missing)
             throw new FileNotFoundException($"{missing} isn't there any more, so the disc can't be tagged again without being read again.", missing);
-        var cover = await covers.GetAsync(album, store.Settings.CoverSize, cancel);
-        return await ApplyAsync(record, album, cover, "Tagged by hand.", byHand: true, cancel);
+        if (picked is not null && album.ReleaseMbid is { } mbid && store.Settings.AllArt)
+            picked = picked with { Others = await covers.OthersAsync(mbid, store.Settings.CoverSize, cancel) };
+        var cover = picked ?? (noCover ? null : await covers.GetAsync(album, store.Settings.CoverSize, cancel, store.Settings.AllArt));
+        var tagged = await ApplyAsync(record, album, cover, "Tagged by hand.", byHand: true, cancel, noCover);
+        await GatherAsync(tagged, cancel);
+        return tagged;
     }
 
-    private async Task<DiscRecord> ApplyAsync(DiscRecord record, AlbumTags album, Cover? cover, string note, bool byHand, CancellationToken cancel)
+    /// <summary>Tags the rest of a set that was kept with a disc just said to be one of it; what can't be done now is done
+    /// with the next check.</summary>
+    private async Task<int> GatherAsync(DiscRecord record, CancellationToken cancel)
+    {
+        try
+        {
+            return await GatherSetAsync(record, cancel);
+        }
+        catch (Exception exception) when (exception is MusicIdException or IOException or HttpRequestException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>How many discs were tagged before CD Keeper kept everything that's published of a release.</summary>
+    public int Incomplete => library.All.Count(IsIncomplete);
+
+    private static bool IsIncomplete(DiscRecord record) => record is { ReleaseMbid: not null, Published.Length: 0 };
+
+    /// <summary>
+    /// Gives the discs tagged by an earlier CD Keeper what it didn't: everything published of their release, and all of
+    /// its art, without the discs. They stay the album they are. Returns how many were done.
+    /// </summary>
+    public async Task<int> CompleteAsync(IProgress<string>? progress = null)
+    {
+        var cancel = stopping.Token;
+        var settings = store.Settings;
+        if (settings.MusicIdUri is not { } address) return 0;
+        var client = new MusicIdClient(http, address, settings.MusicIdKey);
+        var done = 0;
+        foreach (var record in library.All.Where(IsIncomplete))
+        {
+            progress?.Report(record.Title);
+            try
+            {
+                if (record.Files.Any(f => !File.Exists(f)) || await client.ReleaseAsync(record.ReleaseMbid!, cancel) is not { } release
+                    || release.Tags(record.DiscNumber, record.DiscId) is not { } album) continue;
+                var cover = await covers.GetAsync(album, settings.CoverSize, cancel, settings.AllArt);
+                if (album.CoverUrl is not null && cover is null) continue;
+                await ApplyAsync(record, album, cover, record.Result[HowRead(record.Result).Length..].Trim(), record.ByHand, cancel);
+                done++;
+            }
+            catch (Exception exception) when (exception is MusicIdException or IOException or UnauthorizedAccessException or InvalidDataException)
+            {
+                // music-id isn't there, or a file is in use: it's still listed as not done.
+            }
+        }
+        return done;
+    }
+
+    /// <summary>A release's front cover, for an album typed by hand; null when it can't be had.</summary>
+    public Task<Cover?> CoverAsync(AlbumTags release, CancellationToken cancel = default) => covers.GetAsync(release, store.Settings.CoverSize, cancel);
+
+    /// <summary>The album a disc was tagged as is the right one: said by the owner, so nothing changes it by itself.</summary>
+    public DiscRecord Confirm(DiscRecord record)
+    {
+        var updated = record.Copy();
+        updated.ByHand = true;
+        library.Replace(record, updated);
+        return updated;
+    }
+
+    /// <summary>A small cover, to show in a list.</summary>
+    public Task<byte[]?> SmallCoverAsync(string? url, IReadOnlyDictionary<int, string> sizes, CancellationToken cancel = default) => covers.SmallAsync(url, sizes, cancel);
+
+    private async Task<DiscRecord> ApplyAsync(DiscRecord record, AlbumTags album, Cover? cover, string note, bool byHand, CancellationToken cancel, bool noCover = false)
     {
         var settings = store.Settings;
         await filing.WaitAsync(cancel);
         try
         {
-            var written = await Task.Run(() => Retagger.Retag(record.Files, record.Disc, album, cover, settings, record.IndexPoints), cancel);
+            if (!library.All.Contains(record)) throw new IOException("The disc was tagged or read again meanwhile.");
+            var written = await Task.Run(() => Retagger.Retag(record.Files, record.Disc, album, cover, settings, record.IndexPoints,
+                dropArt: noCover || album is { CoverUrl: null, ReleaseMbid: { } release } && release != record.ReleaseMbid), cancel);
             var updated = new DiscRecord
             {
                 DiscId = record.DiscId,
@@ -552,9 +773,12 @@ public sealed class Keeper : IDisposable
                 Catalog = record.Catalog,
                 Isrcs = record.Isrcs,
                 Indexes = record.Indexes,
-                Result = HowRead(record.Result) + " " + note,
+                Result = (HowRead(record.Result) + " " + note).TrimEnd(),
                 Accurate = record.Accurate,
                 ByHand = byHand,
+                Published = album.Published,
+                Choices = record.Choices,
+                CheckedAgain = record.CheckedAgain,
             };
             library.Replace(record, updated);
             return updated;
@@ -568,7 +792,7 @@ public sealed class Keeper : IDisposable
     /// <summary>What a record's result says of the read, without what it said of the tags.</summary>
     private static string HowRead(string result)
     {
-        foreach (var tagNote in new[] { " music-id doesn't know it yet", " Not tagged:", " Tagged later, from music-id.", " Tagged by hand." })
+        foreach (var tagNote in new[] { " music-id doesn't know it yet", " Not tagged:", " Tagged later, from music-id.", " Tagged again, as disc ", " Tagged by hand." })
             result = result.Split(tagNote)[0];
         return result;
     }

@@ -16,15 +16,15 @@ disc: your own music-id, CTDB and the Cover Art Archive.
 |---|---|
 | The drives | each CD drive's letter, model and serial number, whether it's virtual, and whether it gives C2 error bits |
 | Each disc | its table of contents, CD-Text, sub-channel (the catalog number, ISRCs and index points) and audio. Only discs in drives that are switched on |
-| Kept albums | the tags of a disc's files, to begin [Type the details](which-album-is-this.md#type-the-details) with, and the files themselves when they're tagged again |
+| Kept albums | the tags of a disc's files, to begin [Manual](which-album-is-this.md#manual) with, and the files themselves when they're tagged again, or checked again against CTDB. A picture, when you pick one as a cover |
 
 ## What it keeps
 
 | | |
 |---|---|
 | `%AppData%\cd-keeper\settings.json` | the [Settings](settings.md), each drive's switch and read offset among them, and, while that's being learned, the disc IDs of the discs it's learned from. The music-id key is kept protected with Windows' own data protection, for your Windows account on this PC only |
-| `%LocalAppData%\cd-keeper\library.json` | every disc kept: its disc ID, its tracks, its catalog number and ISRCs, how it was read and checked, its title and artist, the MusicBrainz release it was tagged as, and its files. It's what [Kept](kept.md) and [Needs tags](needs-tags.md) list, how a disc put in again is known, and what tagging later works from |
-| `%LocalAppData%\cd-keeper\cache\ctdb` | CTDB's answer for each disc, so it's asked once. A disc CTDB didn't have is asked about again after a day |
+| `%LocalAppData%\cd-keeper\library.json` | every disc kept: its disc ID, its tracks, its catalog number and ISRCs, how it was read and checked, its title and artist, the MusicBrainz release it was tagged as and what's published of it, and its files. It's what [Kept](kept.md) and [Needs tags](needs-tags.md) list, how a disc put in again is known, and what tagging later works from |
+| `%LocalAppData%\cd-keeper\cache\ctdb` | CTDB's answer for each disc, and its repair data for one that needed it, so it's asked once. A disc CTDB didn't have is asked about again after a day |
 | `%LocalAppData%\cd-keeper\cache\covers` | each cover fetched, so tagging a disc again downloads nothing |
 | `%LocalAppData%\cd-keeper\instance.lock` | held while CD Keeper runs, so only one runs |
 | The music folder | the albums: see [The files](the-files.md). While a disc is read, its audio is in a work file in the music folder's `.cd-keeper` folder, deleted once the disc is written (or stopped), and the folder with it once it's empty |
@@ -51,8 +51,8 @@ Every request says it's from `cd-keeper/1.0.0.1` (its version), and comes from y
 | | |
 |---|---|
 | Your music-id server | for each disc, its table of contents: the start of each track and the end of the disc. For **Which album is this?**, what you search for, or the release asked for. With the API key, when you've set one. This is the only place MusicBrainz's and AcoustID's data comes from |
-| CTDB, `db.cue.tools` | for each disc, once, its table of contents: nothing else about you or the disc. Not asked with **Check against the CUETools database** off |
-| The Cover Art Archive, `coverartarchive.org` | for each release, once, its cover at the address music-id gave. The Archive sends it from `archive.org`, where it keeps its images |
+| CTDB, `db.cue.tools` | for each disc, once, its table of contents: nothing else about you or the disc. For a disc with a damaged track, its repair data is downloaded from `p.cuetools.net`, over plain HTTP, the only way it's offered. Not asked with **Check against the CUETools database** off |
+| The Cover Art Archive, `coverartarchive.org` | for each release, once, its cover at the address music-id gave, and its other art. For the lists in **Which album is this?**, a small cover of each album listed. The Archive sends it from `archive.org`, where it keeps its images |
 | GitHub, `api.github.com` | only from the [About](about.md) window: the update check, and an update when it's asked for |
 
 AccurateRip isn't asked, and nothing is sent to CTDB but the questions (no copies of your reads are added to it). With

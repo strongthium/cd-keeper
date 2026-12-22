@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Controls;
 using Strongthium.CdKeeper.Drives;
 using Strongthium.CdKeeper.Line;
+using Strongthium.CdKeeper.Tagging;
 
 namespace Strongthium.CdKeeper.App;
 
@@ -24,6 +25,41 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     public double Progress { get => progress; set => Set(ref progress, value); }
     public Visibility ProgressShown { get => progressShown; set => Set(ref progressShown, value); }
     public Visibility StartShown { get => startShown; set => Set(ref startShown, value); }
+
+    /// <summary>The disc's tracks, with what music-id expects of each.</summary>
+    public IReadOnlyList<TrackRow> Tracks { get => tracks; private set { Set(ref tracks, value); Changed(nameof(TracksShown)); } }
+    public Visibility TracksShown => tracks.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+    /// <summary>The cover of the album the disc most likely is.</summary>
+    public CoverSource? Cover { get => cover; private set { Set(ref cover, value); Changed(nameof(CoverShown)); Changed(nameof(GlyphShown)); } }
+    public Visibility CoverShown => tracks.Count > 0 || cover is not null ? Visibility.Visible : Visibility.Collapsed;
+    public Visibility GlyphShown => CoverShown == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    /// <summary>When, where and by whom the album came out.</summary>
+    public string Published { get => published; private set { Set(ref published, value); Changed(nameof(PublishedShown)); } }
+    public Visibility PublishedShown => published.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+
+    private IReadOnlyList<TrackRow> tracks = [];
+    private CoverSource? cover;
+    private string published = "";
+    private (DiscInfo? Disc, AlbumTags? Album) listed;
+
+    /// <summary>Lists a disc's tracks, once for each disc and what's known of it: its progress comes many times a second.</summary>
+    private void List(DiscInfo? disc, AlbumTags? album)
+    {
+        if (ReferenceEquals(listed.Disc, disc) && ReferenceEquals(listed.Album, album)) return;
+        listed = (disc, album);
+        Tracks = disc is null ? [] : TrackRow.Of(disc.Layout, album);
+        Cover = Covers.Of(album);
+        Published = album?.Identified == true ? album.Published : "";
+    }
+
+    /// <summary>Shows the album a disc was kept as before, without its tracks: it isn't read again.</summary>
+    private void List(DiscRecord? kept)
+    {
+        listed = default;
+        Tracks = [];
+        Cover = kept is null ? null : Covers.Of(kept);
+        Published = kept?.Published ?? "";
+    }
 
     /// <summary>Whether CD Keeper uses the drive: switched off, it's left alone, not watched, read or ejected.</summary>
     public bool Use
@@ -77,6 +113,7 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
         Status = "Not used";
         Detail = "Switched off: CD Keeper leaves this drive alone. Switch it on to back up the discs put in it.";
         Codes = "";
+        List(null, null);
         ProgressShown = StartShown = Visibility.Collapsed;
     }
 
@@ -85,6 +122,7 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
     {
         ProgressShown = Visibility.Collapsed;
         StartShown = disc is not null && canStart ? Visibility.Visible : Visibility.Collapsed;
+        List(problem is null ? disc : null, problem is null && disc is not null ? ReleaseTags.Unknown(disc) : null);
         if (problem is not null)
         {
             Status = "Couldn't read the disc";
@@ -131,6 +169,10 @@ public sealed class DriveRow(ICdDrive drive) : INotifyPropertyChanged
         ProgressShown = job.Stage is Stage.Reading or Stage.ReadingAgain && job.Done is not null ? Visibility.Visible : Visibility.Collapsed;
         Progress = (job.Done ?? 0) * 100;
         StartShown = Visibility.Collapsed;
+        if (job.Stage == Stage.AlreadyKept) List(job.Disc is { } known ? App.Library?.Find(known.DiscId) : null);
+        else List(job.Stage == Stage.NotAudio ? null : job.Disc, job.Expected);
+        if (job.Disc?.Layout is { } layout)
+            foreach (var track in tracks) track.Show(job, layout.Tracks[0].Start, layout.AudioEnd);
     }
 }
 

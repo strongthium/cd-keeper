@@ -48,7 +48,7 @@ are made safe for Windows is in [The files](the-files.md).
 
 ## Drives
 
-![Drives, checking, covers and the tray](settings-end.png)
+![Drives and checking](settings-drives.png)
 
 Every CD drive found, each with:
 
@@ -66,11 +66,15 @@ Each drive's settings are kept by its model and serial number, so a USB drive ke
 | **Check against the CUETools database (CTDB)** | on to begin with: each disc's tracks are checked against the checksums of other people's copies of it. It sends only the disc's table of contents, once a disc. Off, every disc is read twice instead, and compared |
 | **Check against AccurateRip** | off, and can't be switched on until AccurateRip has agreed to CD Keeper asking it |
 
-## Covers and pressings
+## Albums and covers
+
+![Albums and covers, and the tray](settings-end.png)
 
 | | |
 |---|---|
-| **The cover in each file is at most … pixels across** | 1,200 to begin with, 200 to 4,000. The size inside the files is the Cover Art Archive's own nearest smaller one (250, 500 or 1,200 pixels), or the whole image from 2,000 up. The whole cover goes beside the files, as `cover.jpg` |
+| **When a disc is done, ask which album it was** | **Every time** to begin with: [Which album is this?](which-album-is-this.md) opens with the most likely one picked. **Only when it could be several** asks when music-id has more than one album for the disc, or none. **Never** leaves every disc as the most likely one. The next disc never waits for the answer |
+| **Put all of the album's art in each song** | on to begin with: its back, its booklet and the disc, as well as its cover, where people have added them to the Cover Art Archive |
+| **The pictures in each song are at most … pixels across** | 1,200 to begin with, 200 to 4,000. The size inside the files is the Cover Art Archive's own nearest smaller one (250, 500 or 1,200 pixels), or the whole image from 2,000 up. The whole cover goes beside the files, as `cover.jpg` |
 | **Countries to prefer** | two-letter country codes, such as `CA, US, GB`. When the same disc came out in several countries and the disc itself doesn't say which, these come first, in that order |
 
 ## The window and the tray

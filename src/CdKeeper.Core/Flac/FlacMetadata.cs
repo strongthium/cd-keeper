@@ -82,6 +82,26 @@ public sealed class MetadataBlock(int type, byte[] data)
         return new MetadataBlock(PictureType, data);
     }
 
+    /// <summary>What a picture block shows, what it's called, and the image itself.</summary>
+    public static (int Type, string Description, byte[] Image) ReadPicture(byte[] data)
+    {
+        var at = 0;
+        int Number()
+        {
+            var value = BinaryPrimitives.ReadInt32BigEndian(data.AsSpan(at));
+            at += 4;
+            return value;
+        }
+        var type = Number();
+        var mime = Number();
+        at += mime;
+        var length = Number();
+        var description = Encoding.UTF8.GetString(data, at, length);
+        at += length + 16;
+        var size = Number();
+        return (type, description, data.AsSpan(at, size).ToArray());
+    }
+
     /// <summary>The tags of a Vorbis comment block, as name and value, names in capitals.</summary>
     public static List<(string Name, string Value)> ReadVorbisComment(byte[] data, out string vendor)
     {

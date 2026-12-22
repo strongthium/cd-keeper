@@ -21,6 +21,8 @@ public enum SectorState : byte
     /// <summary>Never read the same twice before the tries or the time ran out: the read given most often is kept, or
     /// silence when it never read at all.</summary>
     Unverified,
+    /// <summary>In a range whose checksum is other people's: right, however it was read.</summary>
+    Confirmed,
     /// <summary>Past where the drive reads (before the disc's first sector, or after its last), needed only for its read
     /// offset: silence.</summary>
     Outside,
@@ -34,6 +36,10 @@ public sealed record ReadOptions
 
     /// <summary>Read every sector twice and compare: when the read can't be checked against other people's copies.</summary>
     public bool Secure { get; init; }
+
+    /// <summary>Leave what looked wrong as it is, for the check that follows: a track whose checksum is other people's is
+    /// right all the same, and needs nothing read again.</summary>
+    public bool CheckFirst { get; init; }
 
     /// <summary>How many times a suspect sector is read again before it's given up on.</summary>
     public int RereadLimit { get; init; } = 16;
@@ -89,6 +95,37 @@ public sealed class DiscRip : IDisposable
     /// <summary>The drive's sectors that never read the same twice.</summary>
     public IReadOnlyList<int> Unverified => [.. Enumerable.Range(0, States.Length).Where(s => States[s] == SectorState.Unverified)];
 
+    /// <summary>The drive's sectors that looked wrong, and haven't been read again nor vouched for by a checksum.</summary>
+    internal IReadOnlyList<int> Doubtful => [.. Enumerable.Range(0, States.Length).Where(s => States[s] is SectorState.Suspect or SectorState.Unreadable)];
+
+    /// <summary>Whether a sector is in the last stretch of what's read, where sectors are read one at a time.</summary>
+    internal bool NearEnd(int sector) => Ranges.Any(r => sector < r.End && sector >= r.End - DiscRipper.EndSingles);
+
+    /// <summary>A checksum vouches for these sectors.</summary>
+    internal void Confirm(int first, int end)
+    {
+        for (var s = Math.Max(0, first); s < Math.Min(end, States.Length); s++)
+            if (States[s] is not (SectorState.Outside or SectorState.NotRead)) States[s] = SectorState.Confirmed;
+    }
+
+    /// <summary>Puts words of the audio right, each by its place (twice the sample, plus the channel) and what to XOR it with.</summary>
+    internal void Mend(IEnumerable<KeyValuePair<long, ushort>> words)
+    {
+        var audio = new byte[Cd.SectorBytes];
+        foreach (var sector in words.GroupBy(w => (w.Key + 2L * ReadOffset) / (2 * Cd.SamplesPerSector)))
+        {
+            if (sector.Key < 0 || sector.Key >= States.Length) continue;
+            Audio.Read((int)sector.Key, audio);
+            foreach (var (place, value) in sector)
+            {
+                var at = (int)((place + 2L * ReadOffset) % (2 * Cd.SamplesPerSector)) * 2;
+                audio[at] ^= (byte)value;
+                audio[at + 1] ^= (byte)(value >> 8);
+            }
+            Audio.Write((int)sector.Key, audio);
+        }
+    }
+
     /// <summary>The disc's audio from sample <paramref name="first"/> (sample 0 starts sector 0), corrected for the read
     /// offset: 4 bytes a sample, left and right.</summary>
     public void Samples(long first, Span<byte> into) => Audio.Samples(first, into, ReadOffset);
@@ -119,14 +156,7 @@ public static class DiscRipper
         var rip = new DiscRip(disc, new AudioStore(end, workFile), states, options.ReadOffset, ranges);
         try
         {
-            try
-            {
-                drive.SetSpeed(null);
-            }
-            catch (IOException)
-            {
-                // Some drives won't be told: they read at the speed they choose.
-            }
+            Speed(drive, null);
 
             var total = ranges.Sum(r => (long)(r.End - r.First));
             var first = Stopwatch.StartNew();
@@ -137,8 +167,7 @@ public static class DiscRipper
                 Pass(drive, rip, ranges, audioRanges, compare: true, "Reading again to compare", total, progress, cancel);
                 rip.ReadTwice = true;
             }
-            var suspects = Enumerable.Range(0, end).Where(s => states[s] is SectorState.Suspect or SectorState.Unreadable).ToList();
-            Reread(drive, rip, suspects, options, progress, cancel);
+            if (!options.CheckFirst) Reread(drive, rip, rip.Doubtful, options, progress, cancel);
             rip.Elapsed = watch.Elapsed;
             return rip;
         }
@@ -162,10 +191,11 @@ public static class DiscRipper
     /// <summary>
     /// Reads sectors a second time in order, as a secure read does, and reads again, fresh, those that came out
     /// differently, until two reads agree: for a track whose checksum didn't match, where the drive gave no sign of what
-    /// it read wrong. Returns how many sectors were read differently the second time.
+    /// it read wrong; <paramref name="slowly"/>, at a speed it reads a bad disc better at. Returns how many sectors were read
+    /// differently the second time.
     /// </summary>
     public static int ReadAgain(ICdDrive drive, DiscRip rip, int first, int end, ReadOptions options,
-        IProgress<ReadProgress>? progress = null, CancellationToken cancel = default)
+        IProgress<ReadProgress>? progress = null, CancellationToken cancel = default, bool slowly = false)
     {
         first = Math.Max(0, first);
         end = Math.Min(end, rip.States.Length);
@@ -173,16 +203,22 @@ public static class DiscRipper
         var audioRanges = rip.Ranges.ToList();
         for (var s = first; s < end; s++)
             if (rip.States[s] is SectorState.Secure or SectorState.Fixed) rip.States[s] = SectorState.Read;
+        if (slowly) Speed(drive, Slow);
         Pass(drive, rip, [(first, end)], audioRanges, compare: true, "Reading again to compare", end - first, progress, cancel);
+        if (slowly) Speed(drive, null);
         var suspects = Enumerable.Range(first, end - first).Where(s => rip.States[s] is SectorState.Suspect or SectorState.Unreadable).ToList();
         Reread(drive, rip, suspects, options, progress, cancel);
         return suspects.Count;
     }
 
     /// <summary>
-    /// Reads sectors again, each fresh from the disc, until two reads agree with no C2 error, for at most the options'
-    /// tries and time: those that looked wrong while reading, or those of a track whose checksum didn't match. Returns
-    /// how many came out the same twice.
+    /// Reads sectors again until two reads of each agree with no C2 error, for at most the options' tries and time: those
+    /// that looked wrong while reading, or those of a track whose checksum didn't match. The drive is slowed down first:
+    /// at full speed it reads a scratch, or a disc a little out of true, worse than it can. They're gone through in
+    /// rounds, all those left in each, so that by the time one is read again the drive has long dropped what it kept of
+    /// it, and doesn't seek for every sector. A sector that comes back the same every time, but always with C2 errors, is
+    /// as good as the drive will ever give it (a deep scratch, or a disc made with errors on purpose), and isn't read
+    /// until the tries run out. Returns how many came out the same twice.
     /// </summary>
     public static int Reread(ICdDrive drive, DiscRip rip, IEnumerable<int> sectors, ReadOptions options,
         IProgress<ReadProgress>? progress = null, CancellationToken cancel = default)
@@ -190,49 +226,136 @@ public static class DiscRipper
         var list = sectors.Where(s => s >= 0 && s < rip.States.Length && rip.States[s] != SectorState.Outside).Distinct().Order().ToList();
         if (list.Count == 0) return 0;
         var watch = Stopwatch.StartNew();
-        var audio = new byte[Cd.SectorBytes];
-        var c2 = new byte[Cd.C2Bytes];
         var fixedCount = 0;
-        for (var i = 0; i < list.Count; i++)
+        var done = 0;
+        try
         {
-            cancel.ThrowIfCancellationRequested();
-            var sector = list[i];
-            progress?.Report(new ReadProgress("Reading damaged parts again", i, list.Count, 0));
-            var reads = new List<(byte[] Audio, int Count)>();
-            var agreed = false;
-            for (var tries = 0; tries < options.RereadLimit && watch.Elapsed < options.RereadTime; tries++)
+            // A part of them at a time, for the reads of each that are held to be compared.
+            foreach (var part in list.Chunk(RereadPart))
+            {
+                fixedCount += RereadRounds(drive, rip, part, options, watch, n => progress?.Report(new ReadProgress("Reading damaged parts again", done + n, list.Count, 0)), cancel);
+                done += part.Length;
+            }
+        }
+        finally
+        {
+            Speed(drive, null);
+        }
+        return fixedCount;
+    }
+
+    /// <summary>How many sectors are read again in one set of rounds: 40 seconds of audio.</summary>
+    private const int RereadPart = 3000;
+
+    /// <summary>The speeds sectors are read again at, in kilobytes a second: 8x, and 4x for those still left after a few
+    /// rounds.</summary>
+    private const int Slow = 8 * 176, Slowest = 4 * 176;
+
+    /// <summary>How many times a sector has to come back the same with C2 errors for the drive to have nothing better.</summary>
+    private const int SameWithErrors = 5;
+
+    private static void Speed(ICdDrive drive, int? kilobytes)
+    {
+        try
+        {
+            drive.SetSpeed(kilobytes);
+        }
+        catch (IOException)
+        {
+            // Some drives won't be told: they read at the speed they choose.
+        }
+    }
+
+    private sealed class Again
+    {
+        public readonly List<(byte[] Audio, int Clean, int WithErrors)> Reads = [];
+        public bool Settled;
+    }
+
+    private static int RereadRounds(ICdDrive drive, DiscRip rip, int[] sectors, ReadOptions options, Stopwatch watch, Action<int> say, CancellationToken cancel)
+    {
+        var most = drive.MaxSectorsPerRead;
+        var audio = new byte[most * Cd.SectorBytes];
+        var c2 = new byte[most * Cd.C2Bytes];
+        var left = sectors.ToDictionary(s => s, _ => new Again());
+        var fixedCount = 0;
+        bool Time() => watch.Elapsed < options.RereadTime;
+
+        void Take(int sector, ReadOnlySpan<byte> read, bool errors)
+        {
+            var one = left[sector];
+            var at = -1;
+            for (var i = 0; i < one.Reads.Count && at < 0; i++)
+                if (read.SequenceEqual(one.Reads[i].Audio)) at = i;
+            if (at < 0)
+            {
+                one.Reads.Add((read.ToArray(), errors ? 0 : 1, errors ? 1 : 0));
+                return;
+            }
+            var (same, clean, withErrors) = one.Reads[at];
+            one.Reads[at] = (same, clean += errors ? 0 : 1, withErrors += errors ? 1 : 0);
+            if (clean >= 2)
+            {
+                rip.Audio.Write(sector, same);
+                rip.States[sector] = SectorState.Fixed;
+                one.Settled = true;
+                fixedCount++;
+            }
+            else if (one.Reads.Count == 1 && withErrors >= SameWithErrors) one.Settled = true;
+        }
+
+        for (var round = 0; round < options.RereadLimit && Time(); round++)
+        {
+            var now = sectors.Where(s => !left[s].Settled).ToList();
+            if (now.Count == 0) break;
+            if (round is 0 or 4) Speed(drive, round == 0 ? Slow : Slowest);
+            var fresh = true;
+            for (var i = 0; i < now.Count && Time();)
             {
                 cancel.ThrowIfCancellationRequested();
-                rip.Rereads++;
+                var first = now[i];
+                var count = 1;
+                // Sectors next to each other are read together, but for the last of the disc (see the first pass).
+                while (i + count < now.Count && now[i + count] == first + count && count < most && !rip.NearEnd(first + count)) count++;
+                if (rip.NearEnd(first)) count = 1;
+                rip.Rereads += count;
                 try
                 {
-                    drive.Read(sector, 1, audio, c2, fresh: true);
+                    drive.Read(first, count, audio, c2, fresh: fresh);
+                    for (var k = 0; k < count; k++)
+                        Take(first + k, audio.AsSpan(k * Cd.SectorBytes, Cd.SectorBytes), c2.AsSpan(k * Cd.C2Bytes, Cd.C2Bytes).ContainsAnyExcept((byte)0));
+                }
+                catch (DriveReadException) when (count > 1)
+                {
+                    for (var k = 0; k < count; k++)
+                        try
+                        {
+                            drive.Read(first + k, 1, audio, c2);
+                            Take(first + k, audio.AsSpan(0, Cd.SectorBytes), c2.AsSpan(0, Cd.C2Bytes).ContainsAnyExcept((byte)0));
+                        }
+                        catch (DriveReadException)
+                        {
+                            // Next round.
+                        }
                 }
                 catch (DriveReadException)
                 {
-                    continue;
+                    // Next round.
                 }
-                if (c2.AsSpan().ContainsAnyExcept((byte)0)) continue;
-                var at = reads.FindIndex(r => r.Audio.AsSpan().SequenceEqual(audio));
-                if (at < 0)
-                {
-                    reads.Add((audio.ToArray(), 1));
-                    continue;
-                }
-                reads[at] = (reads[at].Audio, reads[at].Count + 1);
-                rip.Audio.Write(sector, audio);
-                rip.States[sector] = SectorState.Fixed;
-                fixedCount++;
-                agreed = true;
-                break;
+                fresh = false;
+                i += count;
+                say(sectors.Length - now.Count + i);
             }
-            if (agreed) continue;
-            // Never the same twice: the read given most often, or what was read first when none read clean.
-            if (reads.Count > 0) rip.Audio.Write(sector, reads.OrderByDescending(r => r.Count).First().Audio);
+        }
+
+        foreach (var (sector, one) in left)
+        {
+            if (rip.States[sector] == SectorState.Fixed) continue;
+            // Never the same twice, or never without errors: the read given most often, with no errors if there was one.
+            if (one.Reads.Count > 0) rip.Audio.Write(sector, one.Reads.OrderByDescending(r => r.Clean).ThenByDescending(r => r.WithErrors).First().Audio);
             else if (rip.States[sector] == SectorState.Unreadable) rip.Audio.Write(sector, new byte[Cd.SectorBytes]);
             rip.States[sector] = SectorState.Unverified;
         }
-        progress?.Report(new ReadProgress("Reading damaged parts again", list.Count, list.Count, 0));
         return fixedCount;
     }
 

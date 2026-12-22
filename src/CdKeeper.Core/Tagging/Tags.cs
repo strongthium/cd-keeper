@@ -15,6 +15,16 @@ public sealed record TrackTags(
     IReadOnlyList<string>? Genres = null)
 {
     public string Artist => Credits.Text(Artists);
+
+    /// <summary>How long it is, in milliseconds, as MusicBrainz has it.</summary>
+    public int? Length { get; init; }
+
+    /// <summary>Every ISRC MusicBrainz has for its recording.</summary>
+    public IReadOnlyList<string> Isrcs { get; init; } = [];
+
+    /// <summary>Who plays on the recording, where the release credits someone else: on a classical album the track is its
+    /// composer's, and the recording its orchestra's and conductor's.</summary>
+    public IReadOnlyList<Credit> Performers { get; init; } = [];
 }
 
 /// <summary>
@@ -55,6 +65,14 @@ public sealed record AlbumTags
 
     /// <summary>A compilation: Various Artists, or a release group MusicBrainz says is one.</summary>
     public bool Compilation => SecondaryTypes.Contains("compilation") || Artists.Any(a => a.Mbid == Credits.VariousArtists);
+
+    /// <summary>The release in a line, to tell it from the others: when and where it came out, on what label, its catalog
+    /// number, its barcode and what it is.</summary>
+    public string Published => string.Join(" · ", new[]
+    {
+        Date, Country, string.Join(" ", new[] { Label, Catalog }.OfType<string>()), Barcode is null ? null : $"barcode {Barcode}", Media,
+        OriginalDate is { Length: >= 4 } first && Date?.StartsWith(first[..4], StringComparison.Ordinal) != true ? $"first out {first[..4]}" : null,
+    }.Where(p => p is { Length: > 0 }));
 
     public string? Year => Date is { Length: >= 4 } d ? d[..4] : null;
 }
@@ -102,7 +120,8 @@ public static class VorbisTags
         Add(tags, "LABEL", album.Label);
         Add(tags, "CATALOGNUMBER", album.Catalog);
         Add(tags, "BARCODE", album.Barcode);
-        Add(tags, "ISRC", track.Isrc);
+        tags.AddRange(track.Isrcs.Prepend(track.Isrc).OfType<string>().Distinct().Select(i => ("ISRC", i)));
+        tags.AddRange(track.Performers.Select(p => ("PERFORMER", p.Name)));
         Add(tags, "RELEASECOUNTRY", album.Country);
         Add(tags, "RELEASESTATUS", album.Status);
         if (album.PrimaryType is { } type) tags.Add(("RELEASETYPE", type));

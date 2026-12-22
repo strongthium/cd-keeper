@@ -6,8 +6,9 @@ using Strongthium.CdKeeper.Line;
 namespace Strongthium.CdKeeper.App;
 
 /// <summary>A disc in one of the lists: a kept one has its record, to pick what it is.</summary>
-public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder, DiscRecord? Record = null)
+public sealed record ListItem(string Glyph, string Title, string Subtitle, string Detail, string? Folder, DiscRecord? Record = null, CoverSource? Cover = null, string Published = "")
 {
+    public Visibility PublishedShown => Published.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility FolderShown => Folder is not null && Directory.Exists(Folder) ? Visibility.Visible : Visibility.Collapsed;
     public Visibility PickShown => Record is not null ? Visibility.Visible : Visibility.Collapsed;
     public string PickText => Record is { Standing: DiscStanding.Kept } or { ReleaseMbid: not null } or { ByHand: true } ? "Change the album…" : "Choose the album…";
@@ -51,6 +52,9 @@ public sealed partial class ListPage : UserControl
             _ => [.. Records(DiscStanding.NeedsTags), .. Records(DiscStanding.ReadAgain)],
         };
         Items.ItemsSource = items;
+        var incomplete = kind == ListKind.Kept ? App.Keeper?.Incomplete ?? 0 : 0;
+        CompleteButton.Visibility = incomplete > 0 ? Visibility.Visible : Visibility.Collapsed;
+        CompleteText.Text = $"Add all details and art to {incomplete} disc{(incomplete == 1 ? "" : "s")}";
         Empty.Visibility = items.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         Summary.Text = kind switch
         {
@@ -62,7 +66,7 @@ public sealed partial class ListPage : UserControl
 
     private static List<ListItem> Queue() =>
         [.. App.Jobs.Where(j => j.Stage is not (Stage.Looking or Stage.NotAudio)).Select(j => new ListItem(
-            j.Stage switch { Stage.Done => "\uE73E", Stage.Failed => "\uE783", Stage.AlreadyKept => "\uE946", _ => "\uE823" },
+            j.Stage switch { Stage.Done when j.Record is { Standing: DiscStanding.ReadAgain } => "\uE7BA", Stage.Done when j.Record is { Standing: DiscStanding.NeedsTags } => "\uE8EC", Stage.Done => "\uE73E", Stage.Failed => "\uE783", Stage.AlreadyKept => "\uE946", _ => "\uE823" },
             j.Title.Length > 0 ? j.Title : "An audio CD",
             $"{(j.Artist.Length > 0 ? j.Artist + " · " : "")}" + (j.Record is { DiscTotal: > 1 } r ? $"disc {r.DiscNumber} of {r.DiscTotal} · " : "") + $"{j.Drive.Letter} · {j.Started:HH:mm}",
             j.Stage switch
@@ -73,16 +77,21 @@ public sealed partial class ListPage : UserControl
                 Stage.Writing => j.Message,
                 _ => j.Message,
             },
-            j.Record?.Folder))];
+            j.Record?.Folder,
+            null,
+            j.Record is null ? Covers.Of(j.Expected) : Covers.Of(j.Record),
+            j.Record?.Published ?? (j.Expected is { Identified: true } expected ? expected.Published : "")))];
 
     private static List<ListItem> Records(DiscStanding standing) =>
         App.Library is not { } library ? [] : [.. library.All.Where(r => r.Standing == standing).OrderByDescending(r => r.When).Select(r => new ListItem(
-            standing switch { DiscStanding.Kept => "\uE93C", DiscStanding.NeedsTags => "\uE8EC", _ => "\uE7BA" },
+            standing switch { DiscStanding.Kept => "\uE73E", DiscStanding.NeedsTags => "\uE8EC", _ => "\uE7BA" },
             r.Title,
             $"{r.Artist}" + (r.DiscTotal > 1 ? $" · disc {r.DiscNumber} of {r.DiscTotal}" : "") + $" · {r.When:yyyy-MM-dd HH:mm}",
             r.Result,
             r.Folder,
-            r))];
+            r,
+            Covers.Of(r),
+            r.Published))];
 
     private async void Ask_Click(object sender, RoutedEventArgs e)
     {
@@ -94,12 +103,31 @@ public sealed partial class ListPage : UserControl
         AskButton.IsEnabled = false;
         try
         {
+            Summary.Text = "Checking the files, and asking music-id…";
+            var right = await keeper.CheckKeptAsync(now: true);
             var tagged = await keeper.RecheckAsync();
-            Summary.Text = tagged == 0 ? "music-id doesn't know any of these yet." : $"Tagged {tagged} disc{(tagged == 1 ? "" : "s")}: they're on the Kept page now.";
+            var matched = right == 0 ? "" : $"{right} disc{(right == 1 ? "" : "s")} match{(right == 1 ? "es" : "")} CTDB after all, without being read again. ";
+            Summary.Text = matched + (tagged == 0 ? "music-id doesn't know any more of these yet." : $"Tagged {tagged} disc{(tagged == 1 ? "" : "s")}: they're on the Kept page now.");
         }
         finally
         {
             AskButton.IsEnabled = true;
+        }
+    }
+
+    private async void Complete_Click(object sender, RoutedEventArgs e)
+    {
+        if (App.Keeper is not { } keeper) return;
+        CompleteButton.IsEnabled = false;
+        try
+        {
+            var done = await keeper.CompleteAsync(new Progress<string>(title => Summary.Text = $"Getting everything published of {title}…"));
+            var left = keeper.Incomplete;
+            Summary.Text = $"{done} disc{(done == 1 ? " has" : "s have")} all their details and art now." + (left > 0 ? $" {left} couldn't be done: music-id or the Cover Art Archive didn't answer, or a file is in use." : "");
+        }
+        finally
+        {
+            CompleteButton.IsEnabled = true;
         }
     }
 

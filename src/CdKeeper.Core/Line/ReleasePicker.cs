@@ -5,13 +5,14 @@ namespace Strongthium.CdKeeper.Line;
 
 /// <summary>
 /// Picks the release a disc is, when its disc ID is on several (pressings, countries, reissues): the one whose barcode
-/// is the disc's catalog number; then the one with the most of the disc's ISRCs; then the one whose names are its
+/// is the disc's catalog number; then a set other discs of which are kept; then the one with the most of the disc's ISRCs; then the one whose names are its
 /// CD-Text's; then the settings' preferred countries; then music-id's own order (official, not a compilation, earliest).
 /// A match by disc ID always comes before one by track lengths.
 /// </summary>
 public static class ReleasePicker
 {
-    public static DiscMatch? Pick(IReadOnlyList<DiscMatch> matches, DiscInfo disc, string? catalog, IReadOnlyDictionary<int, string> isrcs, IReadOnlyList<string> preferredCountries)
+    public static DiscMatch? Pick(IReadOnlyList<DiscMatch> matches, DiscInfo disc, string? catalog, IReadOnlyDictionary<int, string> isrcs, IReadOnlyList<string> preferredCountries,
+        Func<AlbumTags, bool>? completesSet = null)
     {
         if (matches.Count == 0) return null;
         var discIsrcs = isrcs.Values.Concat(disc.Isrcs.Values).ToHashSet();
@@ -20,6 +21,7 @@ public static class ReleasePicker
             .Select((match, order) => (Match: match, Order: order))
             .OrderByDescending(m => m.Match.By == "discid")
             .ThenByDescending(m => catalog is not null && Digits(m.Match.Album.Barcode) == Digits(catalog))
+            .ThenByDescending(m => completesSet?.Invoke(m.Match.Album) == true)
             .ThenByDescending(m => m.Match.Album.Tracks.Count(t => t.Isrc is not null && discIsrcs.Contains(t.Isrc)))
             .ThenByDescending(m => text is null ? 0 : Likeness(m.Match.Album, text))
             .ThenBy(m => m.Match.Album.Country is { } country && preferredCountries.Contains(country, StringComparer.OrdinalIgnoreCase)

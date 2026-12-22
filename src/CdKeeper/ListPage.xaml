@@ -17,10 +17,17 @@
         <TextBlock x:Name="TitleText" Style="{StaticResource PageTitle}" />
         <TextBlock x:Name="Summary" Style="{StaticResource Muted}" FontSize="14" Margin="0,2,0,18" TextWrapping="Wrap" />
       </StackPanel>
+      <Button x:Name="CompleteButton" Grid.Column="1" VerticalAlignment="Top" Margin="16,6,0,0" Visibility="Collapsed" Click="Complete_Click"
+              ToolTip="These were tagged before CD Keeper kept everything that's published. Their music isn't touched, and the discs aren't needed.">
+        <StackPanel Orientation="Horizontal">
+          <TextBlock Text="&#xE896;" Style="{StaticResource Icon}" FontSize="14" />
+          <TextBlock x:Name="CompleteText" Margin="8,0,0,0" />
+        </StackPanel>
+      </Button>
       <Button x:Name="AskButton" Grid.Column="1" VerticalAlignment="Top" Margin="16,6,0,0" Visibility="Collapsed" Click="Ask_Click">
         <StackPanel Orientation="Horizontal">
           <TextBlock Text="&#xE72C;" Style="{StaticResource Icon}" FontSize="14" />
-          <TextBlock Text="Ask music-id again" Margin="8,0,0,0" />
+          <TextBlock Text="Check and ask again" Margin="8,0,0,0" />
         </StackPanel>
       </Button>
     </Grid>
@@ -41,12 +48,16 @@
                         Visibility="{Binding FolderShown}" Click="Open_Click" />
                 <Button DockPanel.Dock="Right" VerticalAlignment="Center" Margin="16,0,0,0" Padding="12,6" Content="{Binding PickText}"
                         Visibility="{Binding PickShown}" Click="Pick_Click" />
-                <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="22" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,16,0"
-                           Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                <local:CoverView Cover="{Binding Cover}" Width="84" Height="84" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,16,0" />
                 <StackPanel>
                   <TextBlock Text="{Binding Title}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" />
                   <TextBlock Text="{Binding Subtitle}" Style="{StaticResource Muted}" TextTrimming="CharacterEllipsis" />
-                  <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" Margin="0,4,0,0" />
+                  <TextBlock Text="{Binding Published}" Style="{StaticResource Caption}" Margin="0,2,0,0" Visibility="{Binding PublishedShown}" />
+                  <DockPanel Margin="0,4,0,0">
+                    <TextBlock Text="{Binding Glyph}" Style="{StaticResource Icon}" FontSize="13" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,7,0"
+                               Foreground="{DynamicResource AccentTextFillColorPrimaryBrush}" />
+                    <TextBlock Text="{Binding Detail}" Style="{StaticResource Caption}" />
+                  </DockPanel>
                 </StackPanel>
               </DockPanel>
             </Border>

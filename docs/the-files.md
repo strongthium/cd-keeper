@@ -60,6 +60,7 @@ Each file has, besides the audio:
 |---|---|
 | Its tags | below |
 | The cover | the front cover, at most the size in Settings (1,200 pixels across, to begin with) |
+| The album's other art | its back, the pages of its booklet, the disc, and anything else people have added to the Cover Art Archive for it, each marked as what it shows: up to 16 pictures and 8 MB in each file. Settings has a switch for it |
 | Room | 16 KB kept free, so tags and covers can be changed later without the audio being written again |
 
 ## Tags
@@ -76,7 +77,8 @@ music servers read them as their own:
 | `GENRE` | up to three, the track's or else the album's |
 | `LABEL`, `CATALOGNUMBER`, `BARCODE`, `RELEASECOUNTRY`, `RELEASESTATUS`, `RELEASETYPE`, `MEDIA`, `LANGUAGE`, `SCRIPT` | the release's |
 | `COMPILATION` | `1` for a compilation, or an album by Various Artists |
-| `ISRC` | the track's, from the disc itself or from MusicBrainz |
+| `ISRC` | the track's, from the disc itself and from MusicBrainz |
+| `PERFORMER` | who plays on the recording, where the track is credited to someone else: a classical album's tracks are their composers', and this is the orchestra, conductor and soloists |
 | `MUSICBRAINZ_TRACKID`, `MUSICBRAINZ_RELEASETRACKID`, `MUSICBRAINZ_ALBUMID`, `MUSICBRAINZ_RELEASEGROUPID`, `MUSICBRAINZ_ARTISTID`, `MUSICBRAINZ_ALBUMARTISTID`, `MUSICBRAINZ_DISCID` | MusicBrainz's IDs for the recording, the release's track, the release, its group, the artists and the disc |
 | `CTDBTRACKCONFIDENCE`, `CTDBDISCCONFIDENCE` | how many copies in CTDB agree with this track, and with the whole disc, when CTDB was asked |
 
@@ -98,15 +100,19 @@ One a disc, beside its cue sheet, saying how it was read:
 
 | | |
 |---|---|
-| The album | its artist and title, and the MusicBrainz release it was tagged from, or that music-id didn't know it |
+| The album | its artist and title, what's published of it, and the MusicBrainz release it was tagged from, or that music-id didn't know it |
 | The drive | its letter, name and serial number, its read offset and where it comes from (learned from three discs, typed, or found from CTDB on this disc), and whether it gave C2 error bits |
 | The read | once at full speed or twice and compared, how fast and how long, and how many sectors were read again |
 | The disc | its MusicBrainz and freedb IDs, its table of contents, and its catalog number |
 | CTDB | not asked, didn't have it, couldn't be asked (and why), or each track's checksum and how many copies agree |
-| Each track | its file, its checksum and how many copies in CTDB match it, and whether it was read again or has sectors that never read the same twice |
+| Each track | its file, its checksum and how many copies in CTDB match it, and whether it was read again, repaired (and how many samples), or has sectors that never read the same twice |
 | The last line | *Every track is an exact copy…*, or what couldn't be confirmed, and what to do |
 
-Tagging the disc again later keeps the log's words, under the album's new name.
+A track's *+681 samples on* means it matches copies whose audio starts that many samples later: another pressing of the
+same music.
+
+Tagging the disc again later keeps the log's words, under the album's new name. A disc whose files were checked again,
+and matched, has a line added at the end saying so.
 
 ← [How a disc is kept](how-a-disc-is-kept.md) · [Contents](README.md) · [About and updates](about.md) →
 

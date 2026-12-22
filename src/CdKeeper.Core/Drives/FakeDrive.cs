@@ -154,6 +154,10 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
     /// <summary>Sectors it reads wrong the same way every time, with no C2 error: what only a checksum finds.</summary>
     public HashSet<int> AlwaysWrong { get; } = [];
 
+    /// <summary>Sectors it always gives the same, and always with C2 errors: a deep scratch, or a disc made with errors on
+    /// purpose.</summary>
+    public HashSet<int> AlwaysWithErrors { get; } = [];
+
     /// <summary>Whether a read of more than one sector that runs up to the disc's last sector comes back wrong, every sector
     /// of it, with no C2 error, as an ASUS SBW-06D2X-U's does.</summary>
     public bool WrongToTheEnd { get; init; }
@@ -243,6 +247,7 @@ public sealed class FakeDrive(string letter, string name = "Strongthium Test Dri
             if (!q.IsEmpty && SupportsQ) current.Q(at, q.Slice(i * SubChannel.Bytes, SubChannel.Bytes));
             if (WrongToTheEnd && count > 1 && sector + count == current.Layout.LeadOut)
                 for (var b = 0; b < Cd.SectorBytes; b += 97) target[b] ^= 0x33;
+            if (AlwaysWithErrors.Contains(at) && SupportsC2 && !c2.IsEmpty) c2[i * Cd.C2Bytes + 7] = 0xFF;
             var wrong = WrongFirst.GetValueOrDefault(at) > times;
             if (wrong || AlwaysWrong.Contains(at))
             {

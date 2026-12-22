@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Strongthium.CdKeeper.Drives;
+using Strongthium.CdKeeper.Tagging;
 
 namespace Strongthium.CdKeeper.Line;
 
@@ -43,6 +44,16 @@ public sealed class DiscRecord
     public bool Accurate { get; set; }
     /// <summary>Tagged by hand: music-id isn't asked about it again, so what was picked or typed stays.</summary>
     public bool ByHand { get; set; }
+
+    /// <summary>What's published of the release it was tagged as: <see cref="AlbumTags.Published"/>.</summary>
+    public string Published { get; set; } = "";
+    /// <summary>How many releases music-id had for the disc's ID, when it was kept: with one, there's nothing to choose.</summary>
+    public int Choices { get; set; }
+    /// <summary>When its files were last checked again against CTDB, without the disc.</summary>
+    public DateTimeOffset? CheckedAgain { get; set; }
+
+    /// <summary>The same disc, for changing some of what's known of it.</summary>
+    internal DiscRecord Copy() => (DiscRecord)MemberwiseClone();
 
     [JsonIgnore]
     public DiscLayout Layout => new([.. Tracks.Select(t => new TrackEntry(t[0], t[1], t[2] != 0, t[3] != 0, t[4] != 0))], LeadOut);
@@ -95,6 +106,21 @@ public sealed class Library
     public List<int> DiscsOf(string releaseMbid)
     {
         lock (gate) return [.. records.Where(r => r.ReleaseMbid == releaseMbid).Select(r => r.DiscNumber).Distinct().Order()];
+    }
+
+    /// <summary>
+    /// Whether a release is the rest of a set some of which is kept: another disc of it is, and this one of it isn't. The
+    /// same disc is often sold on its own as well, under another name, and nothing on it says which it is; the discs kept
+    /// with it do.
+    /// </summary>
+    public bool Completes(AlbumTags album, string discId)
+    {
+        if (album.DiscTotal < 2 || album.ReleaseMbid is not { } mbid) return false;
+        lock (gate)
+        {
+            var kept = records.Where(r => r.ReleaseMbid == mbid && r.DiscId != discId).ToList();
+            return kept.Count > 0 && kept.All(r => r.DiscNumber != album.DiscNumber);
+        }
     }
 
     /// <summary>Adds a disc, or puts it in the place of the record with the same disc ID and folder.</summary>

@@ -174,10 +174,117 @@ public sealed class CheckingTests
         drive.Insert(disc);
         using var unknown = DiscRipper.Read(drive, info, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
         Assert.DoesNotContain(CtdbCheck.Check(new RipAudio(unknown), entries).Tracks, t => t.Accurate);
-        var found = Assert.Single(CtdbCheck.FindShifts(new RipAudio(unknown), entries));
-        Assert.Equal(30, found.Shift);
+        var found = CtdbCheck.Compare(new RipAudio(unknown), entries, TestContext.Current.CancellationToken);
+        var pressing = Assert.Single(found.Pressings);
+        Assert.Equal(30, pressing.Shift);
+        Assert.Equal([0, 1, 2], pressing.Tracks);
         Assert.True(found.Accurate);
-        Assert.Empty(CtdbCheck.FindShifts(new RipAudio(unknown), [EntryFor(FakeDisc.Seeded(9, 20, 15, 25))]));
+        Assert.Equal(5, found.DiscConfidence);
+        Assert.All(found.Tracks, t => Assert.Equal((5, 30), (t.Confidence, t.Shift)));
+        var other = CtdbCheck.Compare(new RipAudio(unknown), [EntryFor(FakeDisc.Seeded(9, 20, 15, 25))], TestContext.Current.CancellationToken);
+        Assert.Empty(other.Pressings);
+        Assert.False(other.Accurate);
+        Assert.Equal(CtdbCheck.Check(new RipAudio(unknown), []).DiscCrc, other.DiscCrc);
+    }
+
+    [Fact]
+    public void A_track_one_person_read_differently_still_matches_the_pressing_most_people_have()
+    {
+        // As a real disc did: at its own place one other person's copy, wrong in track 2; 12 samples on, thirty people's.
+        var disc = FakeDisc.OfLengths(20, 15, 25);
+        var audio = new TruthAudio(disc);
+        var own = CtdbCheck.Check(audio, []);
+        var theirs = CtdbCheck.Check(audio, [], shift: 12);
+        var one = new CtdbEntry(1, 1, 7, [own.Tracks[0].Crc, 0xBAD, own.Tracks[2].Crc], false);
+        var many = new CtdbEntry(2, 30, theirs.DiscCrc, [.. theirs.Tracks.Select(t => t.Crc)], true);
+        Assert.False(CtdbCheck.Compare(audio, [one], TestContext.Current.CancellationToken).Accurate);
+        var check = CtdbCheck.Compare(audio, [one, many], TestContext.Current.CancellationToken);
+        Assert.True(check.Accurate);
+        Assert.Equal(30, check.DiscConfidence);
+        Assert.Equal([30, 30, 30], check.Tracks.Select(t => t.Confidence));
+        Assert.Equal([many, one], check.Pressings.Select(p => p.Entry));
+    }
+
+    [Fact]
+    public void Tracks_that_match_only_at_places_apart_leave_a_gap_that_nobody_vouches_for()
+    {
+        var disc = FakeDisc.OfLengths(20, 15);
+        var audio = new TruthAudio(disc);
+        var first = CtdbCheck.Check(audio, [], shift: -40).Tracks[0].Crc;
+        var second = CtdbCheck.Check(audio, [], shift: 40).Tracks[1].Crc;
+        var check = CtdbCheck.Compare(audio, [new CtdbEntry(1, 3, 0, [first, 0], false), new CtdbEntry(2, 3, 0, [0, second], false)], TestContext.Current.CancellationToken);
+        Assert.All(check.Tracks, t => Assert.True(t.Accurate));
+        Assert.False(check.Whole);
+        Assert.False(check.Accurate);
+    }
+
+    [Theory]
+    [InlineData(16, 8, 0)]
+    [InlineData(16, 0, 16)]
+    [InlineData(16, 3, 10)]
+    [InlineData(8, 4, 0)]
+    public void A_columns_errors_are_found_up_to_half_its_check_words_and_twice_as_many_where_their_places_are_known(int checks, int unknown, int known)
+    {
+        const int Rows = 30_000;
+        var random = new Random(7);
+        for (var round = 0; round < 20; round++)
+        {
+            var wrong = new Dictionary<int, ushort>();
+            while (wrong.Count < unknown + known) wrong[random.Next(Rows)] = (ushort)random.Next(1, 65536);
+            var s = Differences(wrong, checks);
+            var places = wrong.Keys.Take(known).ToArray();
+            var solved = CtdbRepair.Solve(s, Rows, places);
+            Assert.NotNull(solved);
+            Assert.Equal(wrong.OrderBy(w => w.Key).Select(w => (w.Key, w.Value)), solved.OrderBy(e => e.FromLast));
+        }
+        // One more than it can say: no answer, rather than a wrong one.
+        var tooMany = new Dictionary<int, ushort>();
+        while (tooMany.Count < checks / 2 + 1) tooMany[random.Next(Rows)] = (ushort)random.Next(1, 65536);
+        Assert.Null(CtdbRepair.Solve(Differences(tooMany, checks), Rows, []));
+    }
+
+    /// <summary>What a column's check words differ by with these errors, worked out the long way round.</summary>
+    private static ushort[] Differences(Dictionary<int, ushort> wrong, int checks)
+    {
+        static ushort Double(ushort x) => (ushort)((x << 1) ^ ((x & 0x8000) != 0 ? 0x100B : 0));
+        var s = new ushort[checks];
+        foreach (var (fromLast, value) in wrong)
+        {
+            var x = value;
+            for (var j = 0; j < checks; j++)
+            {
+                s[j] ^= x;
+                for (var i = 0; i < fromLast; i++) x = Double(x);
+            }
+        }
+        return s;
+    }
+
+    [Fact]
+    public void A_scratched_read_is_repaired_from_a_pressing_a_few_samples_away()
+    {
+        var disc = FakeDisc.OfLengths(20, 15, 25);
+        var truth = new TruthAudio(disc);
+        var drive = new FakeDrive("F:");
+        // Twelve sectors in a row, and some more elsewhere.
+        for (var s = 2000; s < 2012; s++) drive.AlwaysWrong.Add(s);
+        drive.AlwaysWrong.Add(3100);
+        drive.Insert(disc);
+        using var rip = DiscRipper.Read(drive, DiscReading.Read(drive)!, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        var data = CtdbRepair.DataFor(new Shifted(truth, 12));
+        Assert.Equal(16 * 2 * CtdbRepair.Columns, data.Length);
+        var plan = CtdbRepair.Find(new RipAudio(rip), data, 12, cancel: TestContext.Current.CancellationToken);
+        Assert.Equal(0, plan.LostColumns);
+        var mended = new RepairedAudio(new RipAudio(rip), plan.Words);
+        Assert.Equal(CtdbCheck.Check(truth, []).Tracks, CtdbCheck.Check(mended, []).Tracks);
+        // Audio that's right needs nothing.
+        Assert.Empty(CtdbRepair.Find(truth, data, 12, cancel: TestContext.Current.CancellationToken).Words);
+    }
+
+    internal sealed class Shifted(IDiscAudio audio, int by) : IDiscAudio
+    {
+        public DiscLayout Layout => audio.Layout;
+        public void Read(long first, Span<byte> into, int shift = 0) => audio.Read(first, into, shift + by);
     }
 }
 
@@ -297,7 +404,7 @@ public sealed class CtdbClientTests : IDisposable
     {
         var (drive, _, info, client) = Verifying(offset: -48);
         using var rip = DiscRipper.Read(drive, info, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
-        var result = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        var result = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken, learn: true);
         Assert.True(result.Accurate);
         Assert.Equal(-48, result.FoundOffset);
         Assert.Equal(-48, rip.ReadOffset);
@@ -317,7 +424,8 @@ public sealed class CtdbClientTests : IDisposable
         var xml = CheckingTests.AnswerFor(disc).Replace("</ctdb>", $"<entry confidence=\"40\" crc32=\"{other.DiscCrc:x8}\" id=\"2\" trackcrcs=\"{string.Join(' ', other.Tracks.Select(t => t.Crc.ToString("x8")))}\" /></ctdb>");
         var client = new CtdbClient(new HttpClient(new FakeCtdb(_ => Xml(xml))), cache);
         var known = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
-        Assert.Equal([30], known.Offsets);
+        Assert.Equal([30, 42], known.Offsets.Order());
+        Assert.Null(known.FoundOffset);
         var learning = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken, learn: true);
         Assert.Equal([30, 42], learning.Offsets.Order());
         // It matched as read, so it's kept as read.
@@ -336,7 +444,8 @@ public sealed class CtdbClientTests : IDisposable
         var result = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
         Assert.Equal([2], result.TracksReadAgain);
         Assert.True(result.Accurate);
-        Assert.Equal(SectorState.Fixed, rip.State(2000));
+        // Fixed by reading it again, and then vouched for by the checksum.
+        Assert.Equal(SectorState.Confirmed, rip.State(2000));
     }
 
     [Fact]
@@ -348,6 +457,95 @@ public sealed class CtdbClientTests : IDisposable
         Assert.False(result.Accurate);
         Assert.Equal([3], result.TracksReadAgain);
         Assert.Equal([true, true, false], result.Check!.Tracks.Select(t => t.Accurate));
+    }
+
+    [Fact]
+    public async Task A_disc_of_another_pressing_is_kept_at_the_drives_own_offset_when_thats_known()
+    {
+        var (drive, disc, info, _) = Verifying(offset: 6);
+        var other = CtdbCheck.Check(new TruthAudio(disc), [], shift: 681);
+        var xml = $"<ctdb><entry confidence=\"30\" crc32=\"{other.DiscCrc:x8}\" id=\"2\" trackcrcs=\"{string.Join(' ', other.Tracks.Select(t => t.Crc.ToString("x8")))}\" /></ctdb>";
+        var client = new CtdbClient(new HttpClient(new FakeCtdb(_ => Xml(xml))), cache);
+        using var rip = DiscRipper.Read(drive, info, new ReadOptions { ReadOffset = 6 }, cancel: TestContext.Current.CancellationToken);
+        var result = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        Assert.True(result.Accurate);
+        Assert.Null(result.FoundOffset);
+        Assert.Equal(6, rip.ReadOffset);
+        Assert.All(result.Check!.Tracks, t => Assert.Equal(681, t.Shift));
+        Assert.Equal(1, drive.ReadsOf(1000));
+    }
+
+    [Fact]
+    public async Task A_track_that_matches_is_right_whatever_the_drive_said_and_isnt_read_again()
+    {
+        // The drive says there are C2 errors in sectors it gives right: the checksum knows better.
+        var (drive, _, info, client) = Verifying();
+        var honest = new FakeDrive("G:");
+        honest.AlwaysWithErrors.UnionWith([2000, 2001]);
+        honest.Insert(drive.Disc);
+        using var rip = DiscRipper.Read(honest, info, new ReadOptions { CheckFirst = true }, cancel: TestContext.Current.CancellationToken);
+        Assert.Equal(SectorState.Suspect, rip.State(2000));
+        var result = await DiscVerifier.VerifyAsync(honest, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        Assert.True(result.Accurate);
+        Assert.Equal(SectorState.Confirmed, rip.State(2000));
+        Assert.Equal(1, honest.ReadsOf(2000));
+        Assert.Empty(rip.Unverified);
+    }
+
+    [Fact]
+    public async Task A_sector_the_disc_never_gives_right_is_repaired_from_CTDBs_data_without_the_drive()
+    {
+        var disc = FakeDisc.OfLengths(20, 15, 25);
+        var drive = new FakeDrive("F:") { SupportsC2 = false };
+        drive.AlwaysWrong.Add(3000);
+        drive.Insert(disc);
+        var data = CtdbRepair.DataFor(new TruthAudio(disc));
+        var server = new FakeCtdb(request => request.RequestUri == Ctdb.RepairUri(1)
+            ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(data) }
+            : Xml(CheckingTests.AnswerFor(disc).Replace(" id=", " hasparity=\"http://p.cuetools.net/1\" id=")));
+        var client = new CtdbClient(new HttpClient(server), cache);
+        using var rip = DiscRipper.Read(drive, DiscReading.Read(drive)!, new ReadOptions { CheckFirst = true }, cancel: TestContext.Current.CancellationToken);
+        var result = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        Assert.True(result.Accurate);
+        Assert.Equal(3, Assert.Single(result.Repaired).Key);
+        Assert.InRange(result.Repaired[3], 1, 20);
+        Assert.Empty(result.TracksReadAgain);
+        Assert.Equal(1, drive.ReadsOf(3000));
+        Assert.Equal(CtdbCheck.Check(new TruthAudio(disc), []).Tracks, CtdbCheck.Check(new RipAudio(rip), []).Tracks);
+        // Asked for once: the second time it's in the cache.
+        Assert.NotNull(await client.RepairDataAsync(result.Lookup.Entries[0], TestContext.Current.CancellationToken));
+        Assert.Equal(2, server.Asked);
+    }
+
+    [Fact]
+    public async Task One_persons_read_isnt_enough_to_repair_by()
+    {
+        var disc = FakeDisc.OfLengths(20, 15, 25);
+        var drive = new FakeDrive("F:") { SupportsC2 = false };
+        drive.AlwaysWrong.Add(3000);
+        drive.Insert(disc);
+        var server = new FakeCtdb(request =>
+        {
+            Assert.NotEqual("p.cuetools.net", request.RequestUri!.Host);
+            return Xml(CheckingTests.AnswerFor(disc, 1).Replace(" id=", " hasparity=\"http://p.cuetools.net/1\" id="));
+        });
+        using var rip = DiscRipper.Read(drive, DiscReading.Read(drive)!, new ReadOptions { CheckFirst = true }, cancel: TestContext.Current.CancellationToken);
+        var result = await DiscVerifier.VerifyAsync(drive, rip, new CtdbClient(new HttpClient(server), cache), new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        Assert.False(result.Accurate);
+        Assert.Empty(result.Repaired);
+    }
+
+    [Fact]
+    public async Task A_disc_none_of_whose_tracks_CTDB_has_is_left_for_a_secure_read_too()
+    {
+        var (drive, _, info, _) = Verifying();
+        var other = FakeDisc.Seeded(9, 20, 15, 25);
+        var client = new CtdbClient(new HttpClient(new FakeCtdb(_ => Xml(CheckingTests.AnswerFor(other)))), cache);
+        using var rip = DiscRipper.Read(drive, info, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        var result = await DiscVerifier.VerifyAsync(drive, rip, client, new ReadOptions(), cancel: TestContext.Current.CancellationToken);
+        Assert.True(result.AnotherPressing);
+        Assert.True(result.NeedsSecureRead);
+        Assert.Empty(result.TracksReadAgain);
     }
 
     [Fact]

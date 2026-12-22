@@ -33,7 +33,7 @@ of a second early or late. A disc that wasn't checked as good is listed in
 
 | | |
 |---|---|
-| *2 tracks don't match CTDB: read it again.* | those tracks' checksums aren't CTDB's, even read twice. Clean the disc and put it in again, or try another drive. A pressing that's different from the ones in CTDB can't match: then it never will, and its files are as good as the disc |
+| *2 tracks don't match CTDB: read it again.* | those tracks' checksums aren't CTDB's, even read again slowly and with CTDB's repair data tried. Clean the disc and put it in again, or try another drive |
 | *12 sectors never read the same twice: read it again.* | the drive gave different audio for those sectors every time, until the time for reading again ran out. There may be a click there. Clean the disc and put it in again |
 
 And for the tags, after how it was checked:
@@ -65,9 +65,15 @@ On the Settings page under **Test**, and after *Not tagged:*:
 | | |
 |---|---|
 | *Put your music-id server's address in Settings first: it's what's searched.* | there's no address in [Settings](settings.md) |
-| *music-id found nothing by that name. Try fewer words, or type the details instead.* | no release by that name |
-| *music-id found 3 releases, but none with a disc of 10 tracks, as this one has.* | other versions of the album: try another name, or type the details |
+| *music-id found nothing for it. Try fewer words, or type the songs in Manual.* | no release by that name |
+| *music-id found 3 releases, but none with a disc of 10 tracks, as this one has.* | other versions of the album: try another name, or type the songs in **Manual** |
 | *music-id has no release …* | the MusicBrainz address or MBID isn't of a release music-id has (one added to MusicBrainz since music-id's data was built, say) |
+| *Found it, but nobody has added a cover for it…* | the Cover Art Archive has none for the releases found. Try another name (another country's pressing often has one), or a picture of your own |
+| *There's no list to paste…* | the clipboard has no text: copy the names of the songs first |
+| *12 names pasted, for 11 songs: check that they line up.* | the list had more or fewer lines than the disc has tracks: a heading copied with it, say |
+| *… isn't a picture CD Keeper can use.* | the file isn't a picture, or is damaged |
+| *Not tagged: that cover couldn't be fetched…* | the Cover Art Archive didn't answer. Try again, or pick another |
+| *Not tagged: The disc was tagged or read again meanwhile.* | something else changed the disc while the window was open. Try again |
 | *Not tagged: … isn't there any more, so the disc can't be tagged again without being read again.* | a file of the disc was moved or deleted. Put the disc in to read it again |
 | *Not tagged:*, with Windows' words | a file is in use (by a player, say) or can't be written. Close what has it open and try again |
 

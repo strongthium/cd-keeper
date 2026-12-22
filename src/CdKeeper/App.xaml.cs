@@ -55,6 +55,8 @@ public sealed partial class App : Application
     private Forms.NotifyIcon? trayIcon;
     private IDisposable? autoPlay;
     private readonly HashSet<DiscJob> told = [];
+    private readonly Queue<string> toAsk = new();
+    private PickWindow? asking;
     private bool quitting;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -181,11 +183,40 @@ public sealed partial class App : Application
             _ => (null, null, null, false),
         };
         if (title is null || !told.Add(job)) return;
+        if (job.Record is { ByHand: false } record && Settings.AskAlbum switch
+            {
+                AskAlbum.Always => true,
+                AskAlbum.WhenUnsure => record.Choices != 1,
+                _ => false,
+            }) Ask(record);
         if (Settings.Sound) (needsHand ? SystemSounds.Exclamation : SystemSounds.Asterisk).Play();
         // The window in front shows it already.
         if (!Settings.Notify || trayIcon is null || mainWindow is { IsActive: true }) return;
         trayIcon.Tag = page;
         trayIcon.ShowBalloonTip(8000, title, text!.Length > 250 ? text[..250] : text, needsHand ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+    }
+
+    /// <summary>Asks which album a disc was, once it's kept: one window at a time, the next disc's after it. Nothing waits
+    /// for the answer.</summary>
+    private void Ask(DiscRecord record)
+    {
+        toAsk.Enqueue(record.DiscId);
+        if (asking is null) AskNext();
+        else asking.Waiting(toAsk.Count);
+    }
+
+    private void AskNext()
+    {
+        asking = null;
+        while (!quitting && toAsk.TryDequeue(out var discId))
+        {
+            // Answered meanwhile from the lists, or taken as the rest of its set, which it still may not be.
+            if (Library?.Find(discId) is not { ByHand: false } record) continue;
+            asking = PickWindow.Ask(record, active: mainWindow is { IsActive: true });
+            asking.Waiting(toAsk.Count);
+            asking.Closed += (_, _) => AskNext();
+            return;
+        }
     }
 
     private static string Name(DiscJob job) =>
@@ -205,6 +236,7 @@ public sealed partial class App : Application
     public void Quit()
     {
         quitting = true;
+        asking?.Close();
         mainWindow?.Close();
         if (trayIcon is not null) trayIcon.Visible = false;
         trayIcon?.Dispose();

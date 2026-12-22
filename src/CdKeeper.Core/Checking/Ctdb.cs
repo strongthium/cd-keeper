@@ -41,6 +41,9 @@ public static class Ctdb
 
     public static Uri LookupUri(DiscLayout layout) => new($"{LookupAddress}?version=3&ctdb=1&fuzzy=1&toc={Toc(layout)}");
 
+    /// <summary>Where CTDB keeps an entry's repair data.</summary>
+    public static Uri RepairUri(long id) => new(string.Create(CultureInfo.InvariantCulture, $"http://p.cuetools.net/{id}"));
+
     /// <summary>The entries of CTDB's answer for a disc of <paramref name="audioTracks"/> audio tracks; entries with
     /// another number of track CRCs are left out.</summary>
     public static List<CtdbEntry> Read(string xml, int audioTracks)
@@ -145,6 +148,43 @@ public sealed class CtdbClient(HttpClient http, string cacheFolder)
                 await SaveAsync(cached, xml, cancel);
                 return new CtdbLookup(entries.Count > 0 ? CtdbAnswer.Found : CtdbAnswer.NotInDatabase, entries);
             }
+        }
+        finally
+        {
+            OneAtATime.Release();
+        }
+    }
+
+    /// <summary>
+    /// CTDB's repair data for one of its entries, about 190 or 380 KB, asked for only when a track doesn't match; null when
+    /// it can't be had. It comes over plain HTTP, as CTDB serves it no other way, so it's never taken at its word: a repair
+    /// is kept only when the track's CRC is then the one CTDB gave over HTTPS.
+    /// </summary>
+    public async Task<byte[]?> RepairDataAsync(CtdbEntry entry, CancellationToken cancel = default)
+    {
+        var cached = Path.Combine(cacheFolder, "ctdb", $"{entry.Id}.repair");
+        if (File.Exists(cached) && await File.ReadAllBytesAsync(cached, cancel) is { } kept && CtdbRepair.Checks(kept.Length) > 0) return kept;
+        await OneAtATime.WaitAsync(cancel);
+        try
+        {
+            if (DateTime.UtcNow < backOffUntil) return null;
+            var wait = lastAsked + Apart - DateTime.UtcNow;
+            if (wait > TimeSpan.Zero) await Task.Delay(wait, cancel);
+            lastAsked = DateTime.UtcNow;
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+            timeout.CancelAfter(3 * Timeout);
+            using var response = await http.GetAsync(Ctdb.RepairUri(entry.Id), timeout.Token);
+            if (!response.IsSuccessStatusCode) return null;
+            var data = await response.Content.ReadAsByteArrayAsync(timeout.Token);
+            if (CtdbRepair.Checks(data.Length) == 0) return null;
+            Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+            await File.WriteAllBytesAsync(cached + ".new", data, cancel);
+            File.Move(cached + ".new", cached, overwrite: true);
+            return data;
+        }
+        catch (Exception exception) when (exception is HttpRequestException || (exception is OperationCanceledException && !cancel.IsCancellationRequested))
+        {
+            return null;
         }
         finally
         {

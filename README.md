@@ -15,7 +15,7 @@ as an album of FLAC files, each checked against the disc's audio before it's kep
 [music-id](https://github.com/strongthium/music-id) server, which knows a disc from its table of contents alone.
 Several drives each back up their own disc at the same time.
 
-It runs on Windows 10 and 11, is one file of about 800 KB with nothing to install, and asks nothing of MusicBrainz or
+It runs on Windows 10 and 11, is one file of about 950 KB with nothing to install, and asks nothing of MusicBrainz or
 AcoustID themselves: their data comes from your music-id server.
 
 ![The Discs page](docs/discs.png)
@@ -32,6 +32,9 @@ The pictures are of made-up sample data (`cd-keeper --sample`): two drives, and 
 ### Discs
 
 ![The Discs page, dark](docs/discs-dark.png)
+
+What's on the disc, as it's read: each song with where it starts, how long it is, and how long it should be, then how
+many other people's copies it matches.
 
 Every CD drive, each with its own **Use this drive** switch: a drive switched off is left alone, not read and not
 ejected. With **start as soon as a disc is in a drive** on (as it is to begin with), there's nothing to press: put a
@@ -57,7 +60,7 @@ the disc.
 ![Needs tags](docs/needs-tags.png)
 
 A disc music-id doesn't know is kept anyway, named from its CD-Text if it has any, and waits here. It's tagged by itself
-as soon as music-id knows it: music-id is asked again when CD Keeper starts, every six hours, and when **Ask music-id
+as soon as music-id knows it: music-id is asked again when CD Keeper starts, every six hours, and when **Check and ask
 again** is pressed. A disc that wouldn't read the same twice, or that doesn't match CTDB, is listed here too, to be
 read again.
 
@@ -65,9 +68,15 @@ read again.
 
 <img src="docs/pick.png" width="76%" alt="Which album is this?">
 
-**Choose the album…** finds the disc in music-id: by its own ID, by its tracks' lengths, by the album's name, or by a
-MusicBrainz release's address. Only discs of a release with as many tracks as this one are offered, closest in length
-first. **Type the details** tags it with what you type instead.
+When a disc is done, its album is picked already, with its cover: one click says it's right, or picks another, as the
+same disc is often sold under several names. The next disc is read meanwhile. **Search** finds any other by the album's
+name, its artist or a MusicBrainz release's address; only discs with as many tracks as this one are offered, closest in
+length first.
+
+<img src="docs/pick-typed.png" width="76%" alt="Manual">
+
+**Manual** is for a disc nobody has listed: type or paste the names of its songs beside where each starts and how long it
+is, and search for a cover on its own, whatever its songs.
 
 ### Settings
 
@@ -82,10 +91,10 @@ their read offsets, checking, covers, and the tray.
 |---|---|
 | **Looked at** | its table of contents, CD-Text and disc IDs, in a second or two. A disc kept already is ejected without being read again |
 | **Read** | once through at the drive's fastest, with the drive's C2 error bits (where it gives them) and the catalog number and ISRCs from the disc's sub-channel, in the same reads. Meanwhile music-id is asked what the disc is, and CTDB what other copies of it hold |
-| **Checked** | each track's checksum against CTDB's. A track that doesn't match is read again and compared. A disc CTDB doesn't have is read a second time, every sector, and compared. A sector with a C2 error, or that read differently twice, is read again fresh from the disc until two reads agree |
+| **Checked** | each track's checksum against every version of the disc CTDB has. A track that doesn't match is repaired with CTDB's repair data where it can be, or read again slowly and compared. A disc CTDB doesn't have is read a second time, every sector, and compared. A sector that read differently twice is read again fresh from the disc until two reads agree |
 | **Ejected** | as soon as the audio is known good, or after 10 minutes of reading damaged parts again (a setting): it's kept all the same, and listed to be read again |
 | **Written** | one FLAC file a track, encoded on every processor but one. Each file is decoded again and compared with the disc's audio before it's kept. Then the cover, a cue sheet and a log beside them |
-| **Tagged** | from music-id: of the releases the disc may be, the one whose barcode, ISRCs or CD-Text are the disc's; then one from your preferred countries; then music-id's own order (official, not a compilation, earliest first). With the cover from the Cover Art Archive, at the size you choose |
+| **Tagged** | from music-id: of the releases the disc may be, the one whose barcode, ISRCs or CD-Text are the disc's; or a set that other discs you've kept are of; then one from your preferred countries; then music-id's own order (official, not a compilation, earliest first). With everything published of it: dates, label, catalog number, barcode, performers. With its cover, back, booklet and disc from the Cover Art Archive in every file, at the size you choose |
 
 Each drive's read offset (how far its reads are from where they should be) is learned from three discs
 that CTDB has, once they agree, and kept for the drive. On a USB DVD writer, a 54-minute disc was read in 3 minutes 44 seconds, 14.5 times its
